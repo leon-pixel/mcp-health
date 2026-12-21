@@ -27,9 +27,12 @@ import { probeServer, worst } from "./probe.js";
 import { applyIgnoreFile } from "./ignore.js";
 import { configWarningFindings } from "./report.js";
 import { expandServerVariables } from "./vars.js";
+import { worstFailureClass } from "./failure.js";
 import type {
   Finding,
   HealthReport,
+  ProbeFailureClass,
+  ProbeTiming,
   ServerReport,
   Severity,
 } from "./types.js";
@@ -311,6 +314,8 @@ export async function runCheck(options: RunOptions): Promise<HealthReport> {
 
       const leaveUnprobed =
         isServerDisabled(server) || isExtensionProvided(server);
+      let probeTiming: ProbeTiming | undefined;
+      let probeFailure: ProbeFailureClass | undefined;
       if (options.probe && result.status !== "fail" && !leaveUnprobed) {
         if (serverHasUnresolved(server)) {
           result.findings.push({
@@ -319,8 +324,10 @@ export async function runCheck(options: RunOptions): Promise<HealthReport> {
             message: "Skipped probe because a config variable is unresolved",
             server: server.name,
             file: path,
+            failureClass: "skipped",
           });
           result.status = worst(result.status, "warn");
+          probeFailure = "skipped";
         } else {
           const probed = await probeServer(server, {
             timeoutMs: probeTimeoutMs,
@@ -342,6 +349,10 @@ export async function runCheck(options: RunOptions): Promise<HealthReport> {
           });
           result.findings.push(...probed.findings);
           result.status = worst(result.status, probed.status);
+          probeTiming = probed.timing;
+          probeFailure =
+            probed.failureClass ??
+            worstFailureClass(probed.findings.map((finding) => finding.failureClass));
         }
       } else if (options.probe && result.status === "fail") {
         result.findings.push({
@@ -350,7 +361,9 @@ export async function runCheck(options: RunOptions): Promise<HealthReport> {
           message: "Skipped probe because static checks failed",
           server: server.name,
           file: path,
+          failureClass: "skipped",
         });
+        probeFailure = "skipped";
       }
 
       const findingsForReport = omitStaleHealthy(result.findings);
@@ -365,6 +378,21 @@ export async function runCheck(options: RunOptions): Promise<HealthReport> {
         transport: server.transport.kind,
         status,
         findings: findingsForReport,
+        ...(probeTiming
+          ? {
+              probe: {
+                timing: probeTiming,
+                ...(probeFailure && status !== "ok" ? { failureClass: probeFailure } : {}),
+              },
+            }
+          : probeFailure
+            ? {
+                probe: {
+                  timing: { handshakeMs: 0, catalogMs: 0, totalMs: 0 },
+                  failureClass: probeFailure,
+                },
+              }
+            : {}),
       });
     }
   }

@@ -39,6 +39,18 @@ inputs:
     description: Fail the job when no MCP config file is found. Default false.
     required: false
     default: "false"
+  comment-on-pr:
+    description: Post or update one pull request comment summarizing health, probe latency, and schema drift. Needs pull-requests write. Default false so existing workflows do not need that permission.
+    required: false
+    default: "false"
+  lockfile:
+    description: Catalog lockfile used for schema drift in the pull request comment. Diff runs when this file exists.
+    required: false
+    default: mcp-health.lock.json
+  github-token:
+    description: Token used to comment on the pull request. Defaults to the workflow token.
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   exit-code:
@@ -47,6 +59,9 @@ outputs:
   sarif-file:
     description: SARIF path passed to the CLI, when a file was requested
     value: ${{ steps.run.outputs.sarif-file }}
+  comment-posted:
+    description: true when a pull request comment was posted or updated
+    value: ${{ steps.comment.outputs.comment-posted }}
 
 runs:
   using: composite
@@ -97,6 +112,76 @@ runs:
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ steps.run.outputs.sarif-file }}
+
+    - name: Comment on pull request
+      id: comment
+      if: ${{ always() && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set +e
+        flags=()
+        diff_flags=()
+        if [ "${{ inputs.fail-on-missing }}" != "true" ]; then
+          flags+=(--allow-missing)
+        fi
+        if [ "${{ inputs.include-user }}" != "true" ]; then
+          flags+=(--no-user)
+          diff_flags+=(--no-user)
+        fi
+        # diff always probes. Forward scan flags from args and ignore check-only flags.
+        set -- ${{ inputs.args }}
+        while [ "$#" -gt 0 ]; do
+          case "$1" in
+            --recursive|--no-user) diff_flags+=("$1") ;;
+            --probe-timeout)
+              shift
+              if [ "$#" -gt 0 ]; then
+                diff_flags+=(--probe-timeout "$1")
+              fi
+              ;;
+            --probe-timeout=*)
+              diff_flags+=(--probe-timeout "${1#--probe-timeout=}")
+              ;;
+          esac
+          shift
+        done
+        check_json="$(mktemp)"
+        diff_json="$(mktemp)"
+        comment_md="$(mktemp)"
+        node "${{ github.action_path }}/dist/cli.js" check --json "${flags[@]}" ${{ inputs.args }} "${{ inputs.path }}" > "$check_json"
+        comment_args=(pr-comment --check-json "$check_json")
+        lockfile="${{ inputs.lockfile }}"
+        lock_path="${{ inputs.path }}/$lockfile"
+        if [ "$lockfile" = "false" ]; then
+          lock_path=""
+        elif [ "${lockfile#/}" != "$lockfile" ]; then
+          lock_path="$lockfile"
+        fi
+        if [ -n "$lock_path" ] && [ -f "$lock_path" ]; then
+          node "${{ github.action_path }}/dist/cli.js" diff --json --lockfile "$lock_path" "${diff_flags[@]}" "${{ inputs.path }}" > "$diff_json"
+          comment_args+=(--diff-json "$diff_json")
+        fi
+        node "${{ github.action_path }}/dist/cli.js" "${comment_args[@]}" > "$comment_md"
+        marker='<!-- mcp-health-pr-comment -->'
+        repo="${{ github.repository }}"
+        pr="${{ github.event.pull_request.number }}"
+        existing=""
+        if command -v gh >/dev/null 2>&1; then
+          existing="$(gh api "repos/${repo}/issues/${pr}/comments" --paginate --jq ".[] | select(.body | contains(\"${marker}\")) | .id" | head -n 1)"
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/${repo}/issues/comments/${existing}" -f body="$(cat "$comment_md")" >/dev/null
+          else
+            gh api --method POST "repos/${repo}/issues/${pr}/comments" -f body="$(cat "$comment_md")" >/dev/null
+          fi
+        else
+          echo "mcp-health: gh is required to comment on a pull request" >&2
+          exit 1
+        fi
+        echo "comment-posted=true" >> "$GITHUB_OUTPUT"
+        rm -f "$check_json" "$diff_json" "$comment_md"
 
     - name: Propagate mcp-health exit code
       if: ${{ always() }}

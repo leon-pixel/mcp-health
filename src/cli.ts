@@ -1,11 +1,25 @@
 #!/usr/bin/env node
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
+import {
+  diffExitCode,
+  formatDiffHuman,
+  formatDiffJson,
+  runDiff,
+} from "./diff.js";
 import { formatStarter, resolveStarterClient, starterConfig, writeStarter } from "./init.js";
+import { formatPrComment } from "./pr-comment.js";
 import { runCheck } from "./run.js";
 import { exitCode, formatHuman, formatJson } from "./report.js";
 import { buildSarif, formatAnnotations } from "./sarif.js";
+import {
+  formatSnapshotHuman,
+  formatSnapshotJson,
+  runSnapshot,
+  snapshotExitCode,
+} from "./snapshot.js";
+import type { DiffReport, HealthReport } from "./types.js";
 import { VERSION } from "./version.js";
 
 const program = new Command();
@@ -133,6 +147,117 @@ program
 function collect(value: string, previous: string[]): string[] {
   return previous.concat([value]);
 }
+
+type ScanCliOptions = {
+  file: string[];
+  json?: boolean;
+  user?: boolean;
+  probeTimeout?: number;
+  recursive?: boolean;
+};
+
+function addScanOptions(command: Command): Command {
+  return command
+    .argument("[root]", "Project root to scan", ".")
+    .option("-f, --file <path>", "Specific config file (repeatable)", collect, [])
+    .option("--json", "Print JSON report", false)
+    .option(
+      "--no-user",
+      "Skip user-level configs (Cursor, VS Code, Claude Code, Claude Desktop, Continue, Junie, Cline, Roo Code, Gemini CLI, Antigravity, Kiro, OpenCode, Amazon Q, Amp, Goose, Copilot, Windsurf, Devin, Zed, and Codex)",
+    )
+    .option(
+      "--probe-timeout <ms>",
+      "Probe timeout in milliseconds",
+      parseProbeTimeout,
+      8000,
+    )
+    .option(
+      "--recursive",
+      "Scan project MCP configs in subdirectories. Skips node_modules, .git, dist, build, vendor, .venv, venv, and target, and does not follow a symlink outside the scan root",
+      false,
+    );
+}
+
+addScanOptions(
+  program
+    .command("snapshot")
+    .description(
+      "Probe MCP servers and write a deterministic catalog lockfile (tools, resources, prompts)",
+    )
+    .option(
+      "--output <file>",
+      "Lockfile path (default mcp-health.lock.json under the scan root)",
+    )
+    .option("--lockfile <file>", "Same as --output"),
+).action(
+  async (
+    root: string,
+    opts: ScanCliOptions & { output?: string; lockfile?: string },
+  ) => {
+    try {
+      const result = await runSnapshot({
+        root,
+        files: opts.file.length
+          ? opts.file.map((file) => resolve(process.cwd(), file))
+          : undefined,
+        includeUserConfig: opts.user !== false,
+        recursive: Boolean(opts.recursive),
+        probeTimeoutMs: opts.probeTimeout,
+        output: opts.output,
+        lockfile: opts.lockfile,
+      });
+      process.stdout.write(opts.json ? formatSnapshotJson(result) : formatSnapshotHuman(result));
+      process.exitCode = snapshotExitCode(result);
+    } catch (err) {
+      process.stderr.write(`mcp-health: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 2;
+    }
+  },
+);
+
+addScanOptions(
+  program
+    .command("diff")
+    .description(
+      "Probe MCP servers and compare live catalogs against a snapshot lockfile",
+    )
+    .option(
+      "--lockfile <file>",
+      "Lockfile path (default mcp-health.lock.json under the scan root)",
+    ),
+).action(async (root: string, opts: ScanCliOptions & { lockfile?: string }) => {
+  const report = await runDiff({
+    root,
+    files: opts.file.length
+      ? opts.file.map((file) => resolve(process.cwd(), file))
+      : undefined,
+    includeUserConfig: opts.user !== false,
+    recursive: Boolean(opts.recursive),
+    probeTimeoutMs: opts.probeTimeout,
+    lockfile: opts.lockfile,
+  });
+  process.stdout.write(opts.json ? formatDiffJson(report) : formatDiffHuman(report));
+  process.exitCode = diffExitCode(report);
+});
+
+program
+  .command("pr-comment")
+  .description("Print a Markdown pull request comment from check and optional diff JSON")
+  .requiredOption("--check-json <file>", "Health report JSON from check --json")
+  .option("--diff-json <file>", "Diff report JSON from diff --json")
+  .action((opts: { checkJson: string; diffJson?: string }) => {
+    const check = JSON.parse(readFileSync(opts.checkJson, "utf8")) as HealthReport;
+    const diff = opts.diffJson
+      ? (JSON.parse(readFileSync(opts.diffJson, "utf8")) as DiffReport)
+      : undefined;
+    process.stdout.write(
+      formatPrComment({
+        check,
+        diff,
+        checkExitCode: exitCode(check),
+      }),
+    );
+  });
 
 program
   .command("init")

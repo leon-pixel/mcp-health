@@ -89,11 +89,35 @@ export function formatHuman(report: HealthReport): string {
       `[${icons[server.status]}] ${server.name}  (${server.transport})  ${origin}${server.file}`,
     );
     for (const finding of server.findings) {
+      const klass = finding.failureClass ? ` [${finding.failureClass}]` : "";
       lines.push(
-        `    - ${icons[finding.severity]} ${finding.code}: ${finding.message}`,
+        `    - ${icons[finding.severity]} ${finding.code}${klass}: ${finding.message}`,
       );
       const hint = finding.hint?.trim();
       if (hint) lines.push(`      ${hint}`);
+    }
+    if (server.probe) {
+      const timing = server.probe.timing;
+      lines.push(
+        `    probe  handshake ${timing.handshakeMs}ms  catalog ${timing.catalogMs}ms  total ${timing.totalMs}ms`,
+      );
+      if (server.probe.failureClass) {
+        lines.push(`    failure  ${server.probe.failureClass}`);
+      }
+    }
+    lines.push("");
+  }
+
+  const probed = report.servers.filter((server) => server.probe);
+  if (probed.length > 0) {
+    lines.push("Probe latency:");
+    lines.push("  server  handshake  catalog  total  failure");
+    for (const server of probed) {
+      const timing = server.probe?.timing;
+      if (!timing) continue;
+      lines.push(
+        `  ${server.name}  ${timing.handshakeMs}ms  ${timing.catalogMs}ms  ${timing.totalMs}ms  ${server.probe?.failureClass ?? "-"}`,
+      );
     }
     lines.push("");
   }

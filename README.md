@@ -51,6 +51,10 @@ mcp-health check --no-user --github-annotations fixtures/issues
 mcp-health check --no-user --json fixtures/healthy
 mcp-health check --no-user --recursive .
 mcp-health check --no-user -f path/to/mcp.json .
+mcp-health snapshot --no-user .
+mcp-health snapshot --no-user --output mcp-health.lock.json .
+mcp-health diff --no-user .
+mcp-health diff --no-user --json --lockfile mcp-health.lock.json .
 npx @leon-pixel/mcp-health check --no-user .
 mcp-health init
 mcp-health init vscode
@@ -66,6 +70,8 @@ mcp-health init vscode --write
 | `0` | All ok |
 | `1` | Warnings only |
 | `2` | Failures |
+
+`snapshot` and `diff` use the same codes. `snapshot` exits 2 when a catalog cannot be listed, and 1 when a server is skipped. `diff` exits 2 on a missing or invalid lockfile, a failed catalog probe, a removed tool/resource/prompt/server, a breaking input-schema change, or suspicious description drift. It exits 1 on a non-breaking change such as a newly added tool or a new optional parameter. It exits 0 when the live catalogs match the lockfile.
 
 A directory with no MCP config exits 1. The summary line says `exit 1 because of a config-level warning (NO_CONFIG)`. The finding names a project file to add, such as `.cursor/mcp.json` or `.vscode/mcp.json`, `mcp-health init` to print a starter config, and `--allow-missing`, which exits 0 when the repository is supposed to have no MCP config. With `--allow-missing` the summary does not claim exit 1, and server counts stay 0. The GitHub Action passes `--allow-missing` unless `fail-on-missing` is true.
 
@@ -178,6 +184,26 @@ The check step itself exits 0 so the upload can still run after findings. A foll
 
 Optional `args`: `--online`, `--probe`, `--no-tools`, `--strict-variables`, `--probe-timeout 8000`, `--json`, `--recursive`. These are added after `--no-user`.
 
+`comment-on-pr` is off by default, so a workflow without `pull-requests: write` keeps working. Set it to `true` on `pull_request` jobs to post or update one Markdown comment. The comment uses the hidden marker `<!-- mcp-health-pr-comment -->`, so a later push edits that comment instead of adding another. The body summarizes server health, probe latency when `--probe` ran, and schema drift when `lockfile` exists (default `mcp-health.lock.json`). `lockfile: false` skips the diff. The job still exits with the `check` code.
+
+```yaml
+name: mcp-health
+on: [pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: leon-pixel/mcp-health@v1
+        with:
+          args: --probe
+          comment-on-pr: true
+          lockfile: mcp-health.lock.json
+```
+
 ## Gate a commit
 
 `check --no-user` does not start servers and does not read user-level configs. Warnings exit 1, so a hook fails on an unpinned package as well as a missing command.
@@ -285,6 +311,32 @@ A blank `APPDATA` uses `%USERPROFILE%\AppData\Roaming`. A blank or relative `XDG
 - Claude Code does not load `mcpServers` from `.claude/settings.json`, `.claude/settings.local.json`, or `~/.claude/settings.json`. A present key is `MCP_SERVERS_IGNORED` (a failure). Those entries are not checked and are not probed. Move project servers to `.mcp.json` and user servers to `~/.claude.json`. A settings file with no `mcpServers` key is skipped
 
 The initialize request uses protocol revision `2025-11-25`. If the server rejects that method, the probe tries `server/discover` on `2026-07-28`, then `tools/list`, `resources/list`, and `prompts/list` on that same revision.
+
+When `--probe` runs, each server row includes handshake, catalog, and total duration in milliseconds. JSON adds `probe.timing` and, on a failed or skipped probe, `failureClass` (`timeout`, `transport_drop`, `auth`, `invalid_schema`, `crash`, `protocol_error`, `http_error`, or `skipped`). Finding codes such as `PROBE_FAILED` stay the same. Human output appends the class in brackets, for example `PROBE_FAILED [timeout]`.
+
+## Snapshot and diff
+
+`mcp-health snapshot` probes the same configs as `check` and writes `mcp-health.lock.json` (or `--output` / `--lockfile`). The lockfile stores each server's tools (`name`, `description`, `inputSchema`), resources (`uri`, `name`, `description`, `mimeType`), and prompts (`name`, `description`, `arguments`). Servers, tools, resources, prompts, and object keys are sorted so git diffs stay readable. The file does not contain env values, headers, auth tokens, or `Mcp-Session-Id`. Commit the lockfile when the catalog is the contract you want CI to enforce. Pass `--no-user` so a home-directory server is not written into the repository lockfile.
+
+`mcp-health diff` probes again and compares the live catalogs with that lockfile. It reports added, removed, and changed tools, resources, and prompts. A removed or renamed parameter, a newly required parameter, and an incompatible type change are breaking. A new optional parameter is not. A description change is a warning unless the new text looks like a hidden instruction or an exfiltration cue, which is a failure. `--json` prints the structured report.
+
+```bash
+mcp-health snapshot --no-user .
+git add mcp-health.lock.json
+mcp-health diff --no-user .
+```
+
+## Architecture & Design Decisions
+
+The CLI stays a local scanner. `check` still answers whether configs will load. `snapshot` and `diff` add a catalog contract on top of the existing probe: the same stdio and HTTP handshake, the same `tools/list`, `resources/list`, and `prompts/list` calls, and the same rule that secrets are never printed.
+
+The lockfile is a normalized catalog of the public tools, resources, and prompts an agent would see. Config files hold commands, env, and headers, which are how a server starts. The lockfile keeps the catalog, sorted so a pull request shows the tool that changed.
+
+Drift is classified instead of dumped as a JSON patch. Callers break when a required parameter appears or a parameter disappears. They usually survive a new optional parameter or a newly added tool. Description text is treated separately because a tool can keep the same schema and still start telling the model to ignore instructions or send a credential. That split is what the exit codes encode: warn on compatible catalog growth, fail on a contract break or a suspicious description.
+
+Probe timing is measured around the handshake and the catalog lists, then attached to the existing report. Failure class is extra context on the same finding codes, so current CI that keys off `PROBE_FAILED` or `PROBE_HTTP_AUTH` keeps working.
+
+The GitHub Action comment is opt-in. Existing workflows do not grant `pull-requests: write`, and a missing permission should not fail a scan that used to pass. When the input is on, the Action updates one marked comment with health, latency, and drift.
 
 ## How this differs from Inspector and other health tools
 

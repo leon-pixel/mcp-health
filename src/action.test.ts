@@ -129,6 +129,29 @@ describe("GitHub Action args", () => {
     expect(readme).toContain("args: --probe");
   });
 
+  it("keeps pull request comments opt-in and updates one marked comment", () => {
+    const doc = loadAction() as ActionDoc & {
+      inputs: Record<string, ActionInput>;
+      runs: { steps: Array<{ id?: string; if?: string; run?: string }> };
+    };
+    expect(doc.inputs["comment-on-pr"]?.default).toBe("false");
+    expect(doc.inputs["comment-on-pr"]?.description ?? "").toMatch(/pull-requests write/i);
+    expect(doc.inputs.lockfile?.default).toBe("mcp-health.lock.json");
+    const comment = doc.runs.steps.find((item) => item.id === "comment");
+    expect(comment?.if ?? "").toContain("comment-on-pr");
+    expect(comment?.if ?? "").toContain("pull_request");
+    expect(comment?.run ?? "").toContain("<!-- mcp-health-pr-comment -->");
+    expect(comment?.run ?? "").toContain("pr-comment");
+    expect(comment?.run ?? "").toContain("PATCH");
+    expect(comment?.run ?? "").toContain("diff --json");
+    const action = readFileSync(join(repo, "action.yml"), "utf8");
+    expect(action).toContain("comment-on-pr");
+    const readme = readFileSync(join(repo, "README.md"), "utf8");
+    expect(readme).toContain("comment-on-pr");
+    expect(readme).toContain("mcp-health snapshot");
+    expect(readme).toContain("mcp-health diff");
+  });
+
   it("accepts a repeated --no-user from the action plus args", () => {
     const dir = mkdtempSync(join(tmpdir(), "mcp-health-dup-no-user-"));
     try {
