@@ -7,7 +7,14 @@ import {
 } from "./check.js";
 import type { CommandPathContext } from "./check.js";
 import { isVsCodeConfigFile } from "./discover.js";
-import type { Finding, ParsedServer, Severity } from "./types.js";
+import { classifyProbeFailure, worstFailureClass } from "./failure.js";
+import type {
+  Finding,
+  ParsedServer,
+  ProbeFailureClass,
+  ProbeTiming,
+  Severity,
+} from "./types.js";
 import {
   LEGACY_PROTOCOL_VERSION,
   MODERN_PROTOCOL_VERSION,
@@ -23,10 +30,106 @@ function worst(a: Severity, b: Severity): Severity {
   return rank[a] >= rank[b] ? a : b;
 }
 
+export type ProbeCatalog = {
+  tools: unknown[];
+  resources: unknown[];
+  prompts: unknown[];
+  toolsListed: boolean;
+  resourcesListed: boolean;
+  promptsListed: boolean;
+};
+
 export type ProbeResult = {
   status: Severity;
   findings: Finding[];
+  timing?: ProbeTiming;
+  failureClass?: ProbeFailureClass;
+  catalog?: ProbeCatalog;
 };
+
+export type ProbeOptions = {
+  timeoutMs: number;
+  file: string;
+  cwd?: string;
+  listTools?: boolean;
+  /** Keep listed tools, resources, and prompts for snapshot and diff. */
+  includeCatalog?: boolean;
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+};
+
+function emptyCatalog(): ProbeCatalog {
+  return {
+    tools: [],
+    resources: [],
+    prompts: [],
+    toolsListed: false,
+    resourcesListed: false,
+    promptsListed: false,
+  };
+}
+
+function nowMs(): number {
+  return Date.now();
+}
+
+function finishTiming(
+  started: number,
+  handshakeAt: number | undefined,
+  catalogStarted: number | undefined,
+): ProbeTiming {
+  const ended = nowMs();
+  const handshakeMs = Math.max(0, (handshakeAt ?? ended) - started);
+  const catalogMs = catalogStarted === undefined ? 0 : Math.max(0, ended - catalogStarted);
+  return {
+    handshakeMs,
+    catalogMs,
+    totalMs: Math.max(0, ended - started),
+  };
+}
+
+function withProbeMeta(
+  result: ProbeResult,
+  timing: ProbeTiming,
+  catalog?: ProbeCatalog,
+): ProbeResult {
+  const failureClass =
+    result.status === "ok"
+      ? undefined
+      : worstFailureClass(
+          result.findings.map(
+            (finding) => finding.failureClass ?? classifyProbeFailure(finding.code, finding.message),
+          ),
+        );
+  return {
+    ...result,
+    timing,
+    ...(failureClass ? { failureClass } : {}),
+    ...(catalog ? { catalog } : {}),
+  };
+}
+
+function recordCatalogItem(
+  bag: ProbeCatalog,
+  key: ListedCatalog["key"],
+  message: RpcMessage | undefined,
+): void {
+  if (!message) return;
+  if (message.error) {
+    if (key !== "tools" && message.error.code === METHOD_NOT_FOUND) {
+      if (key === "resources") bag.resourcesListed = true;
+      if (key === "prompts") bag.promptsListed = true;
+    }
+    return;
+  }
+  const items = catalogArray(message.result, key);
+  if (!items) return;
+  bag[key] = items;
+  if (key === "tools") bag.toolsListed = true;
+  if (key === "resources") bag.resourcesListed = true;
+  if (key === "prompts") bag.promptsListed = true;
+}
 
 type RpcMessage = {
   id?: unknown;
@@ -317,9 +420,21 @@ function finding(
   server: string,
   file: string,
 ): ProbeResult {
+  const failureClass =
+    severity === "ok" ? undefined : classifyProbeFailure(code, message);
   return {
     status: severity,
-    findings: [{ severity, code, message, server, file }],
+    findings: [
+      {
+        severity,
+        code,
+        message,
+        server,
+        file,
+        ...(failureClass ? { failureClass } : {}),
+      },
+    ],
+    ...(failureClass ? { failureClass } : {}),
   };
 }
 
@@ -330,7 +445,16 @@ function oneFinding(
   server: ParsedServer,
   file: string,
 ): Finding {
-  return { severity, code, message, server: server.name, file };
+  const failureClass =
+    severity === "ok" ? undefined : classifyProbeFailure(code, message);
+  return {
+    severity,
+    code,
+    message,
+    server: server.name,
+    file,
+    ...(failureClass ? { failureClass } : {}),
+  };
 }
 
 function catalogArray(result: unknown, key: ListedCatalog["key"]): unknown[] | undefined {
@@ -397,9 +521,21 @@ function finishCatalogFindings(raw: Array<Finding | undefined>): Finding[] {
 
 function withFindings(base: ProbeResult, extras: Finding[]): ProbeResult {
   if (extras.length === 0) return base;
+  const findings = [...base.findings, ...extras];
+  const status = extras.reduce((current, extra) => worst(current, extra.severity), base.status);
+  const failureClass =
+    status === "ok"
+      ? undefined
+      : worstFailureClass(
+          findings.map(
+            (finding) => finding.failureClass ?? classifyProbeFailure(finding.code, finding.message),
+          ),
+        );
   return {
-    status: extras.reduce((status, extra) => worst(status, extra.severity), base.status),
-    findings: [...base.findings, ...extras],
+    ...base,
+    status,
+    findings,
+    ...(failureClass ? { failureClass } : {}),
   };
 }
 
@@ -432,19 +568,16 @@ function fromRpc(
 
 export async function probeStdioServer(
   server: ParsedServer,
-  options: {
-    timeoutMs: number;
-    file: string;
-    cwd?: string;
-    listTools?: boolean;
-    home?: string;
-    env?: NodeJS.ProcessEnv;
-    platform?: NodeJS.Platform;
-  },
+  options: ProbeOptions,
 ): Promise<ProbeResult> {
   if (server.transport.kind !== "stdio") {
     return { status: "ok", findings: [] };
   }
+
+  const started = nowMs();
+  let handshakeAt: number | undefined;
+  let catalogStarted: number | undefined;
+  const catalog = options.includeCatalog ? emptyCatalog() : undefined;
 
   const { command, args } = server.transport;
   const envRaw = server.raw.env as Record<string, string> | undefined;
@@ -516,7 +649,10 @@ export async function probeStdioServer(
         ? "stdio server/discover handshake succeeded"
         : "stdio initialize handshake succeeded",
     );
-    if (base.status !== "ok") return base;
+    handshakeAt = nowMs();
+    if (base.status !== "ok") {
+      return withProbeMeta(base, finishTiming(started, handshakeAt, undefined), catalog);
+    }
 
     if (!viaDiscover) {
       try {
@@ -537,28 +673,30 @@ export async function probeStdioServer(
     };
     if (options.listTools === false) {
       endStdin();
-      return base;
+      return withProbeMeta(base, finishTiming(started, handshakeAt, undefined), catalog);
     }
 
+    catalogStarted = nowMs();
     const raw: Array<Finding | undefined> = [];
-    for (const catalog of LISTED_CATALOGS) {
+    for (const listed of LISTED_CATALOGS) {
       try {
-        write(catalogRequest(catalog, viaDiscover));
-        const catalogResponse = await reader.waitFor(catalog.id, remaining());
+        write(catalogRequest(listed, viaDiscover));
+        const catalogResponse = await reader.waitFor(listed.id, remaining());
+        if (catalog) recordCatalogItem(catalog, listed.key, catalogResponse);
         raw.push(
           interpretCatalog(
-            catalog,
+            listed,
             catalogResponse,
             server,
             options.file,
-            `${catalog.method} returned no message`,
+            `${listed.method} returned no message`,
           ),
         );
       } catch (err) {
         raw.push(
           oneFinding(
             "warn",
-            catalog.failCode,
+            listed.failCode,
             err instanceof Error ? err.message : String(err),
             server,
             options.file,
@@ -567,18 +705,26 @@ export async function probeStdioServer(
       }
     }
     endStdin();
-    return withFindings(base, finishCatalogFindings(raw));
+    return withProbeMeta(
+      withFindings(base, finishCatalogFindings(raw)),
+      finishTiming(started, handshakeAt, catalogStarted),
+      catalog,
+    );
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     const stderrHint = stderr.trim()
       ? ` stderr: ${stderr.trim().slice(0, 240)}`
       : "";
-    return finding(
-      "fail",
-      "PROBE_FAILED",
-      `${detail}${stderrHint}`,
-      server.name,
-      options.file,
+    return withProbeMeta(
+      finding(
+        "fail",
+        "PROBE_FAILED",
+        `${detail}${stderrHint}`,
+        server.name,
+        options.file,
+      ),
+      finishTiming(started, handshakeAt, catalogStarted),
+      catalog,
     );
   } finally {
     if (child.exitCode === null && !child.killed) {
@@ -914,10 +1060,12 @@ function httpOutcome(
 async function withHttpTools(
   base: ProbeResult,
   server: ParsedServer,
-  options: { timeoutMs: number; file: string; listTools?: boolean },
+  options: ProbeOptions,
   modern: boolean,
   remaining: () => number,
-  sessionId?: string,
+  sessionId: string | undefined,
+  catalog: ProbeCatalog | undefined,
+  markCatalogStart: () => void,
 ): Promise<ProbeResult> {
   if (base.status !== "ok" || server.transport.kind !== "http") return base;
   // The legacy handshake sends initialized before the catalog lists. Discover does not.
@@ -931,13 +1079,14 @@ async function withHttpTools(
     );
   }
   if (options.listTools === false) return base;
+  markCatalogStart();
   const protocol = modern ? MODERN_PROTOCOL_VERSION : LEGACY_PROTOCOL_VERSION;
   const raw: Array<Finding | undefined> = [];
-  for (const catalog of LISTED_CATALOGS) {
+  for (const listed of LISTED_CATALOGS) {
     try {
       const exchange = await postJson(
         server.transport.url,
-        catalogRequest(catalog, modern),
+        catalogRequest(listed, modern),
         requestHeaders(server, protocol, sessionId),
         remaining(),
       );
@@ -945,28 +1094,29 @@ async function withHttpTools(
         raw.push(
           oneFinding(
             "warn",
-            catalog.failCode,
-            `${catalog.method} unauthorized (${exchange.status})`,
+            listed.failCode,
+            `${listed.method} unauthorized (${exchange.status})`,
             server,
             options.file,
           ),
         );
         continue;
       }
+      if (catalog) recordCatalogItem(catalog, listed.key, exchange.message);
       raw.push(
         interpretCatalog(
-          catalog,
+          listed,
           exchange.message,
           server,
           options.file,
-          `${catalog.method} returned HTTP ${exchange.status} without a ${catalog.key} array`,
+          `${listed.method} returned HTTP ${exchange.status} without a ${listed.key} array`,
         ),
       );
     } catch (err) {
       raw.push(
         oneFinding(
           "warn",
-          catalog.failCode,
+          listed.failCode,
           err instanceof Error ? err.message : String(err),
           server,
           options.file,
@@ -979,7 +1129,7 @@ async function withHttpTools(
 
 export async function probeHttpServer(
   server: ParsedServer,
-  options: { timeoutMs: number; file: string; listTools?: boolean },
+  options: ProbeOptions,
 ): Promise<ProbeResult> {
   if (server.transport.kind !== "http") {
     return { status: "ok", findings: [] };
@@ -996,8 +1146,17 @@ export async function probeHttpServer(
     );
   }
 
+  const started = nowMs();
+  let handshakeAt: number | undefined;
+  let catalogStarted: number | undefined;
+  const catalog = options.includeCatalog ? emptyCatalog() : undefined;
+  const markCatalogStart = () => {
+    catalogStarted = nowMs();
+  };
   const deadline = Date.now() + options.timeoutMs;
   const remaining = () => Math.max(50, deadline - Date.now());
+  const done = (result: ProbeResult) =>
+    withProbeMeta(result, finishTiming(started, handshakeAt, catalogStarted), catalog);
 
   try {
     let exchange = await postJson(
@@ -1022,57 +1181,63 @@ export async function probeHttpServer(
         remaining(),
       );
       if (discovered.message?.result !== undefined) {
-        return withHttpTools(
-          finding(
-            "ok",
-            "PROBE_OK",
-            `HTTP server/discover handshake succeeded (${discovered.status})`,
-            server.name,
-            options.file,
+        handshakeAt = nowMs();
+        return done(
+          await withHttpTools(
+            finding(
+              "ok",
+              "PROBE_OK",
+              `HTTP server/discover handshake succeeded (${discovered.status})`,
+              server.name,
+              options.file,
+            ),
+            server,
+            options,
+            true,
+            remaining,
+            discovered.sessionId,
+            catalog,
+            markCatalogStart,
           ),
-          server,
-          options,
-          true,
-          remaining,
-          discovered.sessionId,
         );
       }
       if (discovered.status === 401 || discovered.status === 403) {
-        return httpOutcome(discovered, server, options.file);
+        handshakeAt = nowMs();
+        return done(httpOutcome(discovered, server, options.file));
       }
       if (!exchange.message?.error) exchange = discovered;
     }
 
-    return withHttpTools(
-      httpOutcome(exchange, server, options.file),
-      server,
-      options,
-      false,
-      remaining,
-      exchange.sessionId,
+    handshakeAt = nowMs();
+    return done(
+      await withHttpTools(
+        httpOutcome(exchange, server, options.file),
+        server,
+        options,
+        false,
+        remaining,
+        exchange.sessionId,
+        catalog,
+        markCatalogStart,
+      ),
     );
   } catch (err) {
-    return finding(
-      "fail",
-      "PROBE_FAILED",
-      describeError(err),
-      server.name,
-      options.file,
+    handshakeAt = handshakeAt ?? nowMs();
+    return done(
+      finding(
+        "fail",
+        "PROBE_FAILED",
+        describeError(err),
+        server.name,
+        options.file,
+      ),
     );
   }
 }
 
 export async function probeServer(
   server: ParsedServer,
-  options: {
-    timeoutMs: number;
-    file: string;
-    cwd?: string;
-    listTools?: boolean;
-    home?: string;
-    env?: NodeJS.ProcessEnv;
-    platform?: NodeJS.Platform;
-  },
+  options: ProbeOptions,
 ): Promise<ProbeResult> {
   if (server.transport.kind === "stdio") {
     return probeStdioServer(server, options);
