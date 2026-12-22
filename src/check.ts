@@ -2,20 +2,27 @@ import type { ConfigFile, Finding, ParsedServer, Severity } from "./types.js";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import {
+  configFileScope,
   isCopilotUserConfigFile,
   isVsCodeConfigFile,
   type LocateOptions,
 } from "./discover.js";
 import {
+  authEnvUnsetHint,
   badUrlHint,
   badUrlProtocolHint,
   commandNotFoundHint,
   envFileMissingHint,
+  mcpServersIgnoredHint,
   missingTransportTypeHint,
   noTransportHint,
+  npxNoPackageHint,
+  placeholderArgHint,
   placeholderEnvHint,
   placeholderHeaderHint,
+  scriptNotFoundHint,
   unpinnedPackageHint,
+  unresolvedVariableHint,
 } from "./hints.js";
 import { isFloatingPin, splitPackageSpec } from "./npm.js";
 import { CLAUDE_SETTINGS_MCP_SERVERS } from "./parse.js";
@@ -331,6 +338,7 @@ function unresolvedVariableFinding(
     severity,
     code: "UNRESOLVED_VARIABLE",
     message: `Unresolved config variable ${hits.join("; ")}.${note}`,
+    hint: unresolvedVariableHint(hits),
     server: server.name,
     file,
   };
@@ -763,6 +771,7 @@ function missingScriptFinding(
     severity: "fail",
     code: "SCRIPT_NOT_FOUND",
     message: `Script not found: ${script}`,
+    hint: scriptNotFoundHint(script),
     server,
     file,
   };
@@ -794,10 +803,13 @@ export function checkConfig(
 
   if (file.format === "invalid") {
     if (file.error === CLAUDE_SETTINGS_MCP_SERVERS) {
+      const destination =
+        configFileScope(file.path, options) === "user" ? "~/.claude.json" : ".mcp.json";
       findings.push({
         severity: "fail",
         code: "MCP_SERVERS_IGNORED",
         message: claudeSettingsIgnoredMessage(file.path),
+        hint: mcpServersIgnoredHint(destination),
         file: file.path,
       });
       return { findings, perServer };
@@ -997,6 +1009,7 @@ export function checkConfig(
               severity: "warn",
               code: "NPX_NO_PACKAGE",
               message: "npx/npm exec invoked without a clear package argument",
+              hint: npxNoPackageHint(command),
               server: server.name,
               file: file.path,
             });
@@ -1013,11 +1026,15 @@ export function checkConfig(
         }
       }
 
-      if (args.some((a) => a.includes("YOUR_") || a.includes("REPLACE_"))) {
+      const placeholderArgs = args.flatMap((arg, index) =>
+        arg.includes("YOUR_") || arg.includes("REPLACE_") ? [index] : [],
+      );
+      if (placeholderArgs.length > 0) {
         local.push({
           severity: "warn",
           code: "PLACEHOLDER_ARG",
           message: "Args look like unresolved placeholders",
+          hint: placeholderArgHint(placeholderArgs),
           server: server.name,
           file: file.path,
         });
@@ -1071,6 +1088,7 @@ export function checkConfig(
           message: `Unset Gemini env reference ${unsetRefs.join("; ")}. Gemini CLI substitutes an empty string.${
             strict ? " --strict-variables is set" : ""
           }`,
+          hint: unresolvedVariableHint(unsetRefs),
           server: server.name,
           file: file.path,
         });
@@ -1095,6 +1113,7 @@ export function checkConfig(
           severity: "warn",
           code: "AUTH_ENV_UNSET",
           message: `Auth env ${envName} is not set`,
+          hint: authEnvUnsetHint(envName),
           server: server.name,
           file: file.path,
         });

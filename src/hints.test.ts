@@ -5,11 +5,17 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  authEnvUnsetHint,
   commandNotFoundHint,
+  mcpServersIgnoredHint,
   missingTransportTypeHint,
   noTransportHint,
+  npxNoPackageHint,
+  placeholderArgHint,
   placeholderEnvHint,
+  scriptNotFoundHint,
   unpinnedPackageHint,
+  unresolvedVariableHint,
 } from "./hints.js";
 import { exitCode, formatHuman, formatJson } from "./report.js";
 import { runCheck } from "./run.js";
@@ -26,6 +32,9 @@ const HEADER_SECRET = "YOUR_HEADER_SECRET";
 const AUTH_SECRET = "your-client-secret";
 const REAL_TOKEN = "real-token-not-a-placeholder";
 const BAD_URL = "not a url";
+const PLACEHOLDER_ARG_VALUE = "YOUR_ARG_SECRET_DO_NOT_PRINT";
+const AUTH_ENV_NAME = "MCP_HEALTH_HINT_AUTH_UNSET_ZZ";
+const UNRESOLVED_ENV_NAME = "MCP_HEALTH_HINT_UNRESOLVED_ZZ";
 
 const FINDING_KEYS = ["code", "file", "hint", "message", "server", "severity"];
 
@@ -77,6 +86,43 @@ describe("hint sentences", () => {
     expect(placeholderEnvHint("API_KEY")).toContain('"${env:API_KEY}"');
     expect(noTransportHint()).toContain('"command"');
     expect(missingTransportTypeHint()).toContain('"type": "http"');
+    expect(scriptNotFoundHint("./nope.mjs")).toBe(
+      'Create "./nope.mjs", or change the script argument to a file that exists.',
+    );
+    expect(scriptNotFoundHint("bad\nscript.mjs")).toBe(
+      'Create "bad script.mjs", or change the script argument to a file that exists.',
+    );
+    expect(npxNoPackageHint("npx")).toBe(
+      'Add a package argument such as "package@<version>" to the "npx" args.',
+    );
+    expect(npxNoPackageHint("/usr/bin/npx.cmd")).toBe(
+      'Add a package argument such as "package@<version>" to the "npx" args.',
+    );
+    expect(npxNoPackageHint("npm")).toBe(
+      'Add a package argument such as "package@<version>" after "exec".',
+    );
+    expect(placeholderArgHint([1])).toBe("Replace args[1] with a real value.");
+    expect(placeholderArgHint([1, 3])).toBe(
+      "Replace args[1] and args[3] with real values.",
+    );
+    expect(placeholderArgHint([0, 2, 4])).toBe(
+      "Replace args[0], args[2], and args[4] with real values.",
+    );
+    expect(unresolvedVariableHint(["${env:TOKEN} in env.TOKEN"])).toBe(
+      "Resolve ${env:TOKEN} in env.TOKEN, or replace that variable with a literal value.",
+    );
+    expect(
+      unresolvedVariableHint(["${input:script} in args[0]", "${env:TOKEN} in env.TOKEN"]),
+    ).toBe(
+      "Resolve ${input:script} in args[0]; ${env:TOKEN} in env.TOKEN, or replace those variables with literal values.",
+    );
+    expect(authEnvUnsetHint("MCP_TOKEN")).toBe(
+      'Set "MCP_TOKEN" in the environment, or change the auth env name to a variable that is set.',
+    );
+    expect(mcpServersIgnoredHint(".mcp.json")).toBe('Move mcpServers to ".mcp.json".');
+    expect(mcpServersIgnoredHint("~/.claude.json")).toBe(
+      'Move mcpServers to "~/.claude.json".',
+    );
   });
 });
 
@@ -317,6 +363,215 @@ describe("copy-paste fixes", () => {
       expect(hintFor(report, "floating-next", "UNPINNED_PACKAGE")).not.toContain("NEXT");
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("prints one hint per remaining first-run code and does not rewrite configs", async () => {
+    const root = mkdtempSync(join(tmpdir(), "mcp-health-hints-first-run-"));
+    const home = mkdtempSync(join(tmpdir(), "mcp-health-hints-first-run-home-"));
+    const previousAuth = process.env[AUTH_ENV_NAME];
+    const previousUnresolved = process.env[UNRESOLVED_ENV_NAME];
+    delete process.env[AUTH_ENV_NAME];
+    delete process.env[UNRESOLVED_ENV_NAME];
+    const cursorFile = writeJson(root, ".cursor/mcp.json", {
+      mcpServers: {
+        "missing-script": {
+          command: "node",
+          args: ["./nope.mjs"],
+        },
+        "npx-no-pkg": {
+          command: "npx",
+          args: ["-y"],
+        },
+        "npm-no-pkg": {
+          command: "npm",
+          args: ["exec", "--yes"],
+        },
+        "placeholder-arg": {
+          command: "node",
+          args: ["--version", PLACEHOLDER_ARG_VALUE, "REPLACE_ME"],
+        },
+        unresolved: {
+          command: "node",
+          args: ["--version"],
+          env: { TOKEN: `\${env:${UNRESOLVED_ENV_NAME}}` },
+        },
+        "auth-env": {
+          url: "https://example.com/mcp",
+          bearerTokenEnvVar: AUTH_ENV_NAME,
+        },
+        healthy: { command: "node", args: ["--version"] },
+      },
+    });
+    const settingsFile = writeJson(root, ".claude/settings.json", {
+      mcpServers: {
+        misplaced: {
+          command: "node",
+          args: ["--version"],
+          env: { API_KEY: SECRET },
+        },
+      },
+    });
+    const userSettings = writeJson(home, ".claude/settings.json", {
+      mcpServers: {
+        "user-misplaced": { command: "node", args: ["--version"] },
+      },
+    });
+    const before = [cursorFile, settingsFile, userSettings].map((file) =>
+      readFileSync(file),
+    );
+
+    try {
+      const report = await runCheck({
+        root,
+        includeUserConfig: true,
+        home,
+        env: {},
+      });
+      expect(
+        [cursorFile, settingsFile, userSettings].map((file) => readFileSync(file)),
+      ).toEqual(before);
+      expect(exitCode(report)).toBe(2);
+
+      const expectHint = (server: string, code: string, hint: string) => {
+        expect(hintFor(report, server, code)).toBe(hint);
+      };
+
+      const scriptHint = scriptNotFoundHint("./nope.mjs");
+      const npxHint = npxNoPackageHint("npx");
+      const npmHint = npxNoPackageHint("npm");
+      const argHint = placeholderArgHint([1, 2]);
+      const unresolvedHint = unresolvedVariableHint([
+        `\${env:${UNRESOLVED_ENV_NAME}} in env.TOKEN`,
+      ]);
+      const authHint = authEnvUnsetHint(AUTH_ENV_NAME);
+      const projectIgnoredHint = mcpServersIgnoredHint(".mcp.json");
+      const userIgnoredHint = mcpServersIgnoredHint("~/.claude.json");
+
+      expectHint("missing-script", "SCRIPT_NOT_FOUND", scriptHint);
+      expectHint("npx-no-pkg", "NPX_NO_PACKAGE", npxHint);
+      expectHint("npm-no-pkg", "NPX_NO_PACKAGE", npmHint);
+      expectHint("placeholder-arg", "PLACEHOLDER_ARG", argHint);
+      expectHint("unresolved", "UNRESOLVED_VARIABLE", unresolvedHint);
+      expectHint("auth-env", "AUTH_ENV_UNSET", authHint);
+
+      const ignored = report.servers.find(
+        (server) => server.file === settingsFile,
+      );
+      expect(ignored?.findings[0]?.code).toBe("MCP_SERVERS_IGNORED");
+      expect(ignored?.findings[0]?.hint).toBe(projectIgnoredHint);
+      const userIgnored = report.servers.find(
+        (server) => server.file === userSettings,
+      );
+      expect(userIgnored?.findings[0]?.code).toBe("MCP_SERVERS_IGNORED");
+      expect(userIgnored?.findings[0]?.hint).toBe(userIgnoredHint);
+
+      const scriptFinding = report.servers
+        .find((server) => server.name === "missing-script")
+        ?.findings.find((finding) => finding.code === "SCRIPT_NOT_FOUND");
+      expect(scriptFinding?.message).toBe("Script not found: ./nope.mjs");
+      expect(Object.keys(scriptFinding ?? {}).sort()).toEqual(FINDING_KEYS);
+
+      const healthy = report.servers.find((server) => server.name === "healthy");
+      expect(healthy?.findings.map((finding) => finding.code)).toEqual(["HEALTHY"]);
+      expect(healthy?.findings[0]).not.toHaveProperty("hint");
+
+      const text = formatHuman(report);
+      expect(text).toContain(
+        `    - FAIL SCRIPT_NOT_FOUND: Script not found: ./nope.mjs\n      ${scriptHint}`,
+      );
+      expect(text).toContain(
+        `    - WARN NPX_NO_PACKAGE: npx/npm exec invoked without a clear package argument\n      ${npxHint}`,
+      );
+      expect(text).toContain(
+        `    - WARN PLACEHOLDER_ARG: Args look like unresolved placeholders\n      ${argHint}`,
+      );
+      expect(text).toContain(unresolvedHint);
+      expect(text).toContain(
+        `    - WARN AUTH_ENV_UNSET: Auth env ${AUTH_ENV_NAME} is not set\n      ${authHint}`,
+      );
+      expect(text).toContain(projectIgnoredHint);
+      expect(text).toContain(userIgnoredHint);
+
+      const json = JSON.parse(formatJson(report)) as HealthReport;
+      const jsonHint = (server: string, code: string) =>
+        json.servers
+          .find((row) => row.name === server)
+          ?.findings.find((finding) => finding.code === code)?.hint;
+      expect(jsonHint("missing-script", "SCRIPT_NOT_FOUND")).toBe(scriptHint);
+      expect(jsonHint("npx-no-pkg", "NPX_NO_PACKAGE")).toBe(npxHint);
+      expect(jsonHint("placeholder-arg", "PLACEHOLDER_ARG")).toBe(argHint);
+      expect(jsonHint("unresolved", "UNRESOLVED_VARIABLE")).toBe(unresolvedHint);
+      expect(jsonHint("auth-env", "AUTH_ENV_UNSET")).toBe(authHint);
+      expect(
+        json.servers.find((server) => server.file === settingsFile)?.findings[0]
+          ?.hint,
+      ).toBe(projectIgnoredHint);
+      expect(
+        json.servers.find((server) => server.name === "healthy")?.findings[0],
+      ).not.toHaveProperty("hint");
+      expect(
+        Object.keys(
+          json.servers
+            .find((server) => server.name === "npx-no-pkg")
+            ?.findings.find((finding) => finding.code === "NPX_NO_PACKAGE") ?? {},
+        ).sort(),
+      ).toEqual(FINDING_KEYS);
+
+      const sarif = buildSarif(report) as {
+        runs: Array<{ results: Array<{ ruleId: string; message: { text: string } }> }>;
+      };
+      const sarifText = (rule: string, needle: string) =>
+        sarif.runs[0]?.results.find(
+          (result) =>
+            result.ruleId === rule && result.message.text.includes(needle),
+        )?.message.text ?? "";
+      expect(sarifText("SCRIPT_NOT_FOUND", "missing-script")).toContain(scriptHint);
+      expect(sarifText("NPX_NO_PACKAGE", "npx-no-pkg")).toContain(npxHint);
+      expect(sarifText("NPX_NO_PACKAGE", "npm-no-pkg")).toContain(npmHint);
+      expect(sarifText("PLACEHOLDER_ARG", "placeholder-arg")).toContain(argHint);
+      expect(sarifText("UNRESOLVED_VARIABLE", "unresolved")).toContain(unresolvedHint);
+      expect(sarifText("AUTH_ENV_UNSET", "auth-env")).toContain(authHint);
+      expect(sarifText("MCP_SERVERS_IGNORED", projectIgnoredHint)).toContain(
+        projectIgnoredHint,
+      );
+      expect(sarifText("MCP_SERVERS_IGNORED", userIgnoredHint)).toContain(
+        userIgnoredHint,
+      );
+      expect(sarif.runs[0]?.results.some((result) => result.ruleId === "HEALTHY")).toBe(
+        false,
+      );
+
+      const notes = formatAnnotations(report);
+      expect(notes).toContain(scriptHint);
+      expect(notes).toContain(npxHint);
+      expect(notes).toContain(npmHint);
+      expect(notes).toContain(argHint);
+      expect(notes).toContain(unresolvedHint);
+      expect(notes).toContain(authHint);
+      expect(notes).toContain(projectIgnoredHint);
+      expect(notes).toContain(userIgnoredHint);
+      expect(notes).toContain("::error ");
+      expect(notes).toContain("::warning ");
+
+      const rendered = dumped(report);
+      for (const secret of [SECRET, PLACEHOLDER_ARG_VALUE, "REPLACE_ME"]) {
+        expect(rendered, secret).not.toContain(secret);
+      }
+      expect(hintFor(report, "placeholder-arg", "PLACEHOLDER_ARG")).not.toContain(
+        PLACEHOLDER_ARG_VALUE,
+      );
+      expect(hintFor(report, "auth-env", "AUTH_ENV_UNSET")).toContain(AUTH_ENV_NAME);
+      expect(hintFor(report, "unresolved", "UNRESOLVED_VARIABLE")).toContain(
+        UNRESOLVED_ENV_NAME,
+      );
+    } finally {
+      if (previousAuth === undefined) delete process.env[AUTH_ENV_NAME];
+      else process.env[AUTH_ENV_NAME] = previousAuth;
+      if (previousUnresolved === undefined) delete process.env[UNRESOLVED_ENV_NAME];
+      else process.env[UNRESOLVED_ENV_NAME] = previousUnresolved;
+      rmSync(root, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
     }
   });
 

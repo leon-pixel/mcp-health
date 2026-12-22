@@ -81,7 +81,7 @@ Text output labels each server row `project` or `user`. JSON keeps the file path
 
 `--sarif` and `--github-annotations` do not change the exit code. They add a SARIF file and stderr annotations beside the usual report. Ok findings are left out of both.
 
-A warn or fail row for a missing command, an unpinned package, a bad URL, a placeholder, a missing `envFile`, a missing transport, or a Claude Code `url` with no `type` includes one fix line under the finding. Copy that line into the config you already have open. The line names the command, package argument, or field and does not include secret values. JSON adds `hint` and keeps the other finding fields. SARIF and GitHub annotations include the same sentence. The scan does not rewrite the file. There is no `--fix` flag.
+A warn or fail row for a missing command, a missing script, an `npx` launch with no package, an unpinned package, a bad URL, a placeholder, an unresolved variable, an unset auth env name, a missing `envFile`, a missing transport, a Claude Code `url` with no `type`, or `mcpServers` in a Claude Code settings file includes one fix line under the finding. Copy that line into the config you already have open. The line names the command, script path, package argument, placeholder argument, variable, auth env name, field, or destination file and does not include secret values. JSON adds `hint` and keeps the other finding fields. SARIF and GitHub annotations include the same sentence. The scan does not rewrite the file. There is no `--fix` flag.
 
 ### Accepted findings
 

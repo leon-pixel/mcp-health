@@ -63,3 +63,59 @@ export function noTransportHint(): string {
 export function missingTransportTypeHint(): string {
   return 'Paste "type": "http" next to "url" ("sse", "ws", and "streamable-http" also work).';
 }
+
+export function scriptNotFoundHint(script: string): string {
+  return `Create ${JSON.stringify(oneLine(script))}, or change the script argument to a file that exists.`;
+}
+
+/** `npx`, `npx.cmd`, and a path to `npm` share the launcher the finding already named. */
+export function npxNoPackageHint(command: string): string {
+  const base = (command.split(/[/\\]/).pop() ?? command).replace(/\.(cmd|exe)$/i, "");
+  if (base.toLowerCase() === "npm") {
+    return 'Add a package argument such as "package@<version>" after "exec".';
+  }
+  return 'Add a package argument such as "package@<version>" to the "npx" args.';
+}
+
+/**
+ * Names `args[n]` only. The argument text can be a placeholder or a secret,
+ * so it is not copied into the hint.
+ */
+export function placeholderArgHint(indexes: readonly number[]): string {
+  const names = indexes.map((index) => `args[${index}]`);
+  if (names.length === 0) {
+    return "Replace the placeholder argument with a real value.";
+  }
+  if (names.length === 1) {
+    return `Replace ${names[0]} with a real value.`;
+  }
+  if (names.length === 2) {
+    return `Replace ${names[0]} and ${names[1]} with real values.`;
+  }
+  return `Replace ${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]} with real values.`;
+}
+
+/**
+ * `hits` are the same `token in field` labels as the finding message.
+ * Those labels name variables, not resolved values.
+ */
+export function unresolvedVariableHint(hits: readonly string[]): string {
+  const shown = hits.map(oneLine).filter(Boolean);
+  if (shown.length === 0) {
+    return "Replace the unresolved variable with a literal value, or set the referenced environment variable.";
+  }
+  if (shown.length === 1) {
+    return `Resolve ${shown[0]}, or replace that variable with a literal value.`;
+  }
+  return `Resolve ${shown.join("; ")}, or replace those variables with literal values.`;
+}
+
+export function authEnvUnsetHint(envName: string): string {
+  const name = oneLine(envName);
+  return `Set ${JSON.stringify(name)} in the environment, or change the auth env name to a variable that is set.`;
+}
+
+/** Project settings move to `.mcp.json`. User settings move to `~/.claude.json`. */
+export function mcpServersIgnoredHint(destination: ".mcp.json" | "~/.claude.json"): string {
+  return `Move mcpServers to ${JSON.stringify(destination)}.`;
+}
