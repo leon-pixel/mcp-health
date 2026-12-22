@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "devin-local": {
+      "command": "node",
+      "args": ["--version"]
+    },
+    "devin-remote": {
+      "url": "https://example.com/mcp",
+      "transport": "http"
+    },
+    "devin-paused": {
+      "command": "definitely-missing-binary-xyz",
+      "disabled": true
+    }
+  }
+}

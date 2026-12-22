@@ -24,6 +24,10 @@ const PROJECT_CANDIDATES = [
   ".roo/mcp.json",
   ".continue/config.yaml",
   ".windsurf/mcp_config.json",
+  ".devin/mcp_config.json",
+  ".devin/mcp_config.local.json",
+  ".devin/config.json",
+  ".devin/config.local.json",
   ".zed/settings.json",
   ".codex/config.toml",
 ] as const;
@@ -141,7 +145,10 @@ function claudeDesktopPaths(options: LocateOptions = {}): string[] {
 
 function windsurfUserPaths(options: LocateOptions = {}): string[] {
   const { platform: p, home, env } = locate(options);
-  const paths = [join(home, ".codeium", "windsurf", "mcp_config.json")];
+  const paths = [
+    join(home, ".codeium", "windsurf", "mcp_config.json"),
+    join(home, ".codeium", "windsurf-next", "mcp_config.json"),
+  ];
   if (p === "win32") {
     paths.push(join(windowsRoaming(env, home), "devin", "mcp_config.json"));
   } else {

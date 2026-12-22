@@ -30,6 +30,8 @@ describe("zero-config check", () => {
       expect(message).toContain("Kiro");
       expect(message).toContain("OpenCode");
       expect(message).toContain("Copilot");
+      expect(message).toContain("Devin");
+      expect(message).toContain(".devin/mcp_config.json");
       expect(message).toContain("--allow-missing");
       expect(formatHuman(warned)).toContain(message);
       expect(warned.servers[0]?.status).toBe("warn");

@@ -278,6 +278,8 @@ describe("discoverConfigPaths", () => {
   it("exposes project candidates including claude settings", () => {
     expect(__testing.PROJECT_CANDIDATES).toContain(".claude/settings.json");
     expect(__testing.PROJECT_CANDIDATES).toContain(".windsurf/mcp_config.json");
+    expect(__testing.PROJECT_CANDIDATES).toContain(".devin/mcp_config.json");
+    expect(__testing.PROJECT_CANDIDATES).toContain(".devin/mcp_config.local.json");
     expect(__testing.PROJECT_CANDIDATES).toContain(".zed/settings.json");
     expect(__testing.PROJECT_CANDIDATES).toContain(".codex/config.toml");
     expect(__testing.PROJECT_CANDIDATES).toContain(".kiro/settings/mcp.json");
@@ -303,6 +305,9 @@ describe("discoverConfigPaths", () => {
     const normalized = __testing.userLevelPaths().map((p) => p.replace(/\\/g, "/"));
     expect(
       normalized.some((p) => p.endsWith("/.codeium/windsurf/mcp_config.json")),
+    ).toBe(true);
+    expect(
+      normalized.some((p) => p.endsWith("/.codeium/windsurf-next/mcp_config.json")),
     ).toBe(true);
     expect(normalized.some((p) => p.endsWith("/devin/mcp_config.json"))).toBe(true);
     expect(
@@ -554,7 +559,7 @@ describe("runCheck", () => {
   });
 
   it("scans Windsurf, Zed, Codex, Kiro, OpenCode, Amazon Q, and Amp project configs", async () => {
-    for (const name of ["windsurf", "zed", "codex", "kiro", "opencode", "amazonq", "amp"] as const) {
+    for (const name of ["windsurf", "devin", "zed", "codex", "kiro", "opencode", "amazonq", "amp"] as const) {
       const root = join(fixtures, name);
       const found = discoverConfigPaths(root, { includeUserConfig: false });
       expect(found.every((p) => p.startsWith(root))).toBe(true);

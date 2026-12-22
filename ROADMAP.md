@@ -53,9 +53,9 @@ Patch release on top of the published 1.2.0 package. IDE input variables and dis
 
 ## Next
 
-npm `latest` and the `v1` Action tag track the published `1.5.0` release. `package.json` stays `1.5.0` until a release tag is pushed. `main` has the unreleased checks in [CHANGELOG.md](./CHANGELOG.md), including nested scans, finding suppression, `init`, and the clients added since 1.5.0.
+npm `latest` and the `v1` Action tag track the published `1.5.0` release. `package.json` stays `1.5.0` until a release tag is pushed. `main` has the unreleased checks in [CHANGELOG.md](./CHANGELOG.md), including nested scans, finding suppression, `init`, catalog snapshot/diff, Devin project MCP configs, and the clients added since 1.5.0.
 
-Still open: [`.mcp-health.json` comments and code-wide matches](https://github.com/leon-pixel/mcp-health/issues/118), and [`resources/list` / `prompts/list` during `--probe`](https://github.com/leon-pixel/mcp-health/issues/119).
+Still open: [copy-paste fixes for the remaining first-run findings](https://github.com/leon-pixel/mcp-health/issues/125), [README commands that npm latest 1.5.0 does not have](https://github.com/leon-pixel/mcp-health/issues/126), [init starters for Claude Code, Devin, Zed, and Codex](https://github.com/leon-pixel/mcp-health/issues/127), and [Codex `env_vars`](https://github.com/leon-pixel/mcp-health/issues/128).
 
 The report includes a copy-paste fix for a finding and does not write config files.
 
