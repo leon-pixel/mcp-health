@@ -4,6 +4,8 @@ CLI and GitHub Action that scans MCP (Model Context Protocol) server configs and
 
 Catch rotten MCP configs before agents fail on them.
 
+**Try it without installing:** [MCP Health Studio](https://mcp-health-studio.apps.grok.bot) is a live, zero-signup playground. Open it to probe a server, diff catalog drift, and preview a pull request comment in one click.
+
 ## Demo
 
 Real `mcp-health check --no-user` output. The first run is `fixtures/issues` (exit 2). The second is `fixtures/healthy` (exit 0). The checkout path is shown as the fixture directory. Hint lines and `project` scope labels are part of that output. After `npm run build`, regenerate the GIF with `python3 scripts/render-demo-gif.py` (needs Pillow and a monospace font). Record the cast with `python3 scripts/record-demo-cast.py`. Neither command uses the network. Play the cast locally with `asciinema play docs/demo.cast`.
@@ -20,6 +22,8 @@ The npm package name is `@leon-pixel/mcp-health`. The unscoped name `mcp-health`
 
 Check a repository without reading configs in your home directory. `npx` is enough; a global install is optional.
 
+`npx @leon-pixel/mcp-health` currently installs **1.5.0**. That published CLI only has `check`. `init`, `snapshot`, `diff`, and the other commands added after 1.5.0 live on `main` until the next release.
+
 ```bash
 npx @leon-pixel/mcp-health check --no-user .
 ```
@@ -31,14 +35,24 @@ mcp-health check --no-user .
 
 Omit `--no-user` to also read user-level configs (Cursor, Claude, VS Code, and the rest of the list below). Those rows are labeled `user`. A warning there is in the home-directory file, not in the repository.
 
-From a checkout of this repository:
+To run `init`, `snapshot`, `diff`, and the other unreleased commands, use a checkout of `main`:
 
 ```bash
+git clone https://github.com/leon-pixel/mcp-health.git
+cd mcp-health
+git checkout main
 npm install
-npm run check -- --no-user fixtures/healthy
+npm run build
+node dist/cli.js check --no-user fixtures/healthy
+node dist/cli.js init
+node dist/cli.js snapshot --no-user fixtures/healthy
 ```
 
+From that same checkout, `npm run check -- --no-user fixtures/healthy` still runs `check`.
+
 ## Usage
+
+Published 1.5.0 (`npx @leon-pixel/mcp-health`) accepts `check` and its flags. The examples below that call `init`, `snapshot`, or `diff` need the `main` checkout above, or a later release once one is published.
 
 ```bash
 mcp-health check .
@@ -59,6 +73,10 @@ npx @leon-pixel/mcp-health check --no-user .
 mcp-health init
 mcp-health init vscode
 mcp-health init antigravity
+mcp-health init claude
+mcp-health init devin
+mcp-health init zed
+mcp-health init codex
 mcp-health init --write
 mcp-health init vscode --write
 ```
@@ -75,7 +93,7 @@ mcp-health init vscode --write
 
 A directory with no MCP config exits 1. The summary line says `exit 1 because of a config-level warning (NO_CONFIG)`. The finding names a project file to add, such as `.cursor/mcp.json` or `.vscode/mcp.json`, `mcp-health init` to print a starter config, and `--allow-missing`, which exits 0 when the repository is supposed to have no MCP config. With `--allow-missing` the summary does not claim exit 1, and server counts stay 0. The GitHub Action passes `--allow-missing` unless `fail-on-missing` is true.
 
-`mcp-health init` prints a starter config and the path it belongs in. The default client is Cursor (`.cursor/mcp.json`): one pinned `npx` package and one remote `url`. `mcp-health init vscode` prints `servers` for `.vscode/mcp.json`. `mcp-health init antigravity` prints `.agents/mcp_config.json` with `serverUrl`. `--client` selects the same clients. Nothing is written unless `--write` is set. `--write` creates that file only when the path is missing, then prints the path. If the file already exists, `--write` leaves the bytes unchanged and exits 1. The example has no secret values. `init` does not scan and does not use the network.
+`mcp-health init` prints a starter config and the path it belongs in. The default client is Cursor (`.cursor/mcp.json`): one pinned `npx` package and one remote `url`. `mcp-health init vscode` prints `servers` for `.vscode/mcp.json`. `mcp-health init antigravity` prints `.agents/mcp_config.json` with `serverUrl`. `mcp-health init claude` prints `.mcp.json` with `mcpServers`, and the remote example includes `"type": "http"`. `mcp-health init devin` prints `.devin/mcp_config.json`. `mcp-health init zed` prints `.zed/settings.json` with `context_servers`. `mcp-health init codex` prints `.codex/config.toml` with `[mcp_servers.<name>]`. `--client` selects the same clients. Nothing is written unless `--write` is set. `--write` creates that file only when the path is missing, then prints the path. If the file already exists, `--write` leaves the bytes unchanged and exits 1. `--write` does not rewrite any other file. The example has no secret values. `init` does not scan and does not use the network. `init` is on `main`; published 1.5.0 does not include it.
 
 Text output labels each server row `project` or `user`. JSON keeps the file path and adds `scope` (`"project"` or `"user"`). Summary counts are unchanged.
 
@@ -262,7 +280,7 @@ repos:
 | Windsurf | `.windsurf/mcp_config.json` | `mcpServers`. Remote URLs may be `serverUrl` or `url` |
 | Devin | `.devin/mcp_config.json`, `.devin/mcp_config.local.json` | `mcpServers`. `command` and `args` are stdio. `url` or `serverUrl` is a remote URL. `disabled: true` is not checked. A file with no `mcpServers` key is skipped. Older Devin builds stored servers in `.devin/config.json` and `.devin/config.local.json`; those files are read only when they contain `mcpServers` |
 | Zed | `.zed/settings.json` | `context_servers`. `command` may be a string or `{ "path", "args", "env" }`. `"source": "extension"` is an extension server. Comments and trailing commas are allowed |
-| Codex | `.codex/config.toml` | `[mcp_servers.<name>]` with `command`, `args`, `cwd`, `url`, `env`, `http_headers`, `bearer_token_env_var`, `env_http_headers`, `enabled` |
+| Codex | `.codex/config.toml` | `[mcp_servers.<name>]` with `command`, `args`, `cwd`, `url`, `env`, `env_vars`, `http_headers`, `bearer_token_env_var`, `env_http_headers`, `enabled`. `env_vars` names, including `{ name, source = "local" }`, are checked when unset. `source = "remote"` is not a missing local variable |
 
 A Codex `config.toml`, a `~/.claude.json` with no servers for this scan root, a Continue file with no `mcpServers` list, a Gemini CLI `settings.json` with no `mcpServers` key, an Antigravity `mcp_config.json` with no `mcpServers` key, a Kiro `mcp.json` with no `mcpServers` key, an OpenCode config with no `mcp` key, an Amazon Q `default.json` with no `mcpServers` key, an Amp settings file with no `amp.mcpServers` key, a Goose `config.yaml` with no `extensions` key, a Roo Code file with no `mcpServers` key, a Devin project file with no `mcpServers` key, or another settings file with no MCP section is skipped. It is not a failed scan. A Claude Code settings file that does contain `mcpServers` is `MCP_SERVERS_IGNORED`, because Claude Code does not load servers from that file. Goose has no project config.
 
@@ -301,6 +319,7 @@ A blank `APPDATA` uses `%USERPROFILE%\AppData\Roaming`. A blank or relative `XDG
 - In a VS Code `servers` config, an `env` value may be a string, a number, or null. A number is checked as its decimal string. Null omits the variable and is not `PLACEHOLDER_ENV`. A boolean or object is still `SCHEMA_ERROR`. Other clients still require string env values
 - Cursor stdio (`.cursor/mcp.json` and project `mcp.json`) and VS Code stdio `envFile` warn `ENV_FILE_MISSING` when the expanded path is not a file. The finding is a warning. The file is not read. A value that still contains `${…}` is not also `ENV_FILE_MISSING`. HTTP servers, `.mcp.json`, and `.github/mcp.json` do not use `envFile`
 - Config variables: `${workspaceFolder}`, `${userHome}`, `${pathSeparator}`, `${CLAUDE_PROJECT_DIR}`, a set `${env:NAME}`, and Claude `${VAR}` / `${VAR:-default}` are expanded. `${input:…}`, an unset `${env:NAME}`, and an unset `${VAR}` with no default are warnings (`UNRESOLVED_VARIABLE`), not failures. Any other leftover `${…}` token fails the server. A URL that still contains `${…}` is not also `BAD_URL`. `--strict-variables` fails on the warnings too. Values are never printed
+- Codex `env_vars` forwards host environment variables to a stdio server. A string name and `{ name, source = "local" }` are `UNRESOLVED_VARIABLE` when that variable is unset. `{ name, source = "remote" }` is not treated as a missing local variable. Project `.codex/config.toml` and user `config.toml` both use this rule. `--no-user` skips the user file. `env` checking is unchanged. A set value is not printed. The config file is not rewritten
 - `disabled: true` (Cursor, Kiro, Amazon Q) and `enabled: false` (Codex, Zed, OpenCode, Goose) are reported as disabled and are not checked
 - Zed `"source": "extension"` is an extension-provided server. It is not a missing command
 - `--online`: for `npx`, `npm exec`, `bunx`, `pnpm`, and `yarn`, npm latest vs the pinned version or semver range. For `uvx`, the same check reads PyPI project JSON (`info.version`) for the distribution name. `pkg==1.2.3`, `pkg>=1`, and extras such as `pkg[extra]==1.2.3` use that name, not the specifier. `NPM_CURRENT` when the pin includes latest, `NPM_DRIFT` when it does not, and `NPM_LATEST` when the package is unpinned. Those messages name npm or PyPI. A registry miss or a network failure is a warning, `NPM_LOOKUP_FAILED`, and the message names that registry. An offline scan does not call either registry
@@ -316,6 +335,8 @@ The initialize request uses protocol revision `2025-11-25`. If the server reject
 When `--probe` runs, each server row includes handshake, catalog, and total duration in milliseconds. JSON adds `probe.timing` and, on a failed or skipped probe, `failureClass` (`timeout`, `transport_drop`, `auth`, `invalid_schema`, `crash`, `protocol_error`, `http_error`, or `skipped`). Finding codes such as `PROBE_FAILED` stay the same. Human output appends the class in brackets, for example `PROBE_FAILED [timeout]`.
 
 ## Snapshot and diff
+
+`mcp-health snapshot` and `mcp-health diff` are on `main`. Published 1.5.0 does not include them.
 
 `mcp-health snapshot` probes the same configs as `check` and writes `mcp-health.lock.json` (or `--output` / `--lockfile`). The lockfile stores each server's tools (`name`, `description`, `inputSchema`), resources (`uri`, `name`, `description`, `mimeType`), and prompts (`name`, `description`, `arguments`). Servers, tools, resources, prompts, and object keys are sorted so git diffs stay readable. The file does not contain env values, headers, auth tokens, or `Mcp-Session-Id`. Commit the lockfile when the catalog is the contract you want CI to enforce. Pass `--no-user` so a home-directory server is not written into the repository lockfile.
 

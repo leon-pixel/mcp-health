@@ -33,10 +33,18 @@ describe("starter configs", () => {
     const cursor = starterConfig("cursor");
     const vscode = starterConfig("vscode");
     const antigravity = starterConfig("antigravity");
+    const claude = starterConfig("claude");
+    const devin = starterConfig("devin");
+    const zed = starterConfig("zed");
+    const codex = starterConfig("codex");
 
     expect(cursor.path).toBe(".cursor/mcp.json");
     expect(vscode.path).toBe(".vscode/mcp.json");
     expect(antigravity.path).toBe(".agents/mcp_config.json");
+    expect(claude.path).toBe(".mcp.json");
+    expect(devin.path).toBe(".devin/mcp_config.json");
+    expect(zed.path).toBe(".zed/settings.json");
+    expect(codex.path).toBe(".codex/config.toml");
 
     const cursorJson = JSON.parse(cursor.body) as {
       mcpServers: Record<string, { command?: string; args?: string[]; url?: string }>;
@@ -63,7 +71,39 @@ describe("starter configs", () => {
     expect(antigravityJson.mcpServers.remote?.serverUrl).toBe("https://example.com/mcp");
     expect(antigravityJson.mcpServers.remote?.url).toBeUndefined();
 
-    for (const starter of [cursor, vscode, antigravity]) {
+    const claudeJson = JSON.parse(claude.body) as {
+      mcpServers: Record<string, { type?: string; url?: string; args?: string[] }>;
+    };
+    expect(claudeJson.mcpServers.filesystem?.args).toContain(
+      "@modelcontextprotocol/server-filesystem@0.6.2",
+    );
+    expect(claudeJson.mcpServers.remote?.url).toBe("https://example.com/mcp");
+    expect(claudeJson.mcpServers.remote?.type).toBe("http");
+
+    const devinJson = JSON.parse(devin.body) as {
+      mcpServers: Record<string, { url?: string; args?: string[] }>;
+    };
+    expect(devinJson.mcpServers.filesystem?.args).toContain(
+      "@modelcontextprotocol/server-filesystem@0.6.2",
+    );
+    expect(devinJson.mcpServers.remote?.url).toBe("https://example.com/mcp");
+
+    const zedJson = JSON.parse(zed.body) as {
+      context_servers: Record<string, { url?: string; args?: string[] }>;
+      mcpServers?: unknown;
+    };
+    expect(zedJson.mcpServers).toBeUndefined();
+    expect(zedJson.context_servers.filesystem?.args).toContain(
+      "@modelcontextprotocol/server-filesystem@0.6.2",
+    );
+    expect(zedJson.context_servers.remote?.url).toBe("https://example.com/mcp");
+
+    expect(codex.body).toContain("[mcp_servers.filesystem]");
+    expect(codex.body).toContain("[mcp_servers.remote]");
+    expect(codex.body).toContain("@modelcontextprotocol/server-filesystem@0.6.2");
+    expect(codex.body).toContain('url = "https://example.com/mcp"');
+
+    for (const starter of [cursor, vscode, antigravity, claude, devin, zed, codex]) {
       expect(starter.body.endsWith("\n")).toBe(true);
       expect(starter.body).not.toContain("YOUR_");
       expect(starter.body).not.toContain("your-key-here");
@@ -80,6 +120,10 @@ describe("starter configs", () => {
       ok: true,
       client: "antigravity",
     });
+    expect(resolveStarterClient("claude", undefined)).toEqual({ ok: true, client: "claude" });
+    expect(resolveStarterClient(undefined, "Devin")).toEqual({ ok: true, client: "devin" });
+    expect(resolveStarterClient("zed", undefined)).toEqual({ ok: true, client: "zed" });
+    expect(resolveStarterClient("codex", "codex").ok).toBe(true);
     expect(resolveStarterClient("vscode", "vscode").ok).toBe(true);
     expect(resolveStarterClient("nope", undefined).ok).toBe(false);
     expect(resolveStarterClient("vscode", "antigravity").ok).toBe(false);
@@ -215,6 +259,83 @@ describe("mcp-health init", () => {
     }
   });
 
+  it.each([
+    {
+      name: "claude" as const,
+      path: ".mcp.json",
+      markers: ['"mcpServers"', '"type": "http"'],
+    },
+    {
+      name: "devin" as const,
+      path: ".devin/mcp_config.json",
+      markers: ['"mcpServers"'],
+    },
+    {
+      name: "zed" as const,
+      path: ".zed/settings.json",
+      markers: ['"context_servers"'],
+    },
+    {
+      name: "codex" as const,
+      path: ".codex/config.toml",
+      markers: ["[mcp_servers.filesystem]", "[mcp_servers.remote]"],
+    },
+  ])("prints, writes, and scans the $name starter", async (client) => {
+    const dir = mkdtempSync(join(tmpdir(), `mcp-health-init-${client.name}-`));
+    const keep = join(dir, "notes.txt");
+    try {
+      writeFileSync(keep, "keep\n");
+      const printed = runCli(["init", client.name], dir);
+      expect(printed.status).toBe(0);
+      expect(printed.stdout).toBe(formatStarter(starterConfig(client.name)));
+      for (const marker of client.markers) {
+        expect(printed.stdout).toContain(marker);
+      }
+      expect(existsSync(join(dir, client.path))).toBe(false);
+      expect(readFileSync(keep, "utf8")).toBe("keep\n");
+
+      const flagged = runCli(["init", "--client", client.name], dir);
+      expect(flagged.status).toBe(0);
+      expect(flagged.stdout.startsWith(`${client.path}\n`)).toBe(true);
+      expect(existsSync(join(dir, client.path))).toBe(false);
+
+      const wrote = runCli(["init", client.name, "--write"], dir);
+      expect(wrote.status).toBe(0);
+      expect(wrote.stdout).toBe(`${client.path}\n`);
+      expect(readFileSync(join(dir, client.path), "utf8")).toBe(
+        starterConfig(client.name).body,
+      );
+      expect(readFileSync(keep, "utf8")).toBe("keep\n");
+
+      const again = runCli(["init", "--client", client.name, "--write"], dir);
+      expect(again.status).not.toBe(0);
+      expect(again.stderr).toContain(client.path);
+      expect(readFileSync(join(dir, client.path), "utf8")).toBe(
+        starterConfig(client.name).body,
+      );
+      expect(readFileSync(keep, "utf8")).toBe("keep\n");
+
+      const report = await runCheck({ root: dir, includeUserConfig: false, env: {} });
+      const codes = report.servers.flatMap((server) =>
+        server.findings.map((finding) => finding.code),
+      );
+      expect(codes).not.toContain("NO_CONFIG");
+      expect(codes).not.toContain("PLACEHOLDER_ENV");
+      expect(codes).not.toContain("PLACEHOLDER_ARG");
+      expect(codes).not.toContain("PLACEHOLDER_HEADER");
+      expect(codes).not.toContain("UNPINNED_PACKAGE");
+      expect(codes).not.toContain("MISSING_TRANSPORT_TYPE");
+      expect(codes).not.toContain("SCHEMA_ERROR");
+      expect(JSON.stringify(report)).not.toMatch(/YOUR_|your-key-here/);
+      expect(report.summary.fail).toBe(0);
+      expect(report.summary.warn).toBe(0);
+      expect(report.servers.every((server) => server.status === "ok")).toBe(true);
+      expect(codes).toContain("HEALTHY");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("does not write when the client is unknown or the selectors disagree", () => {
     const dir = mkdtempSync(join(tmpdir(), "mcp-health-init-bad-"));
     try {
@@ -246,9 +367,17 @@ describe("mcp-health init", () => {
     expect(text).toContain("cursor");
     expect(text).toContain("vscode");
     expect(text).toContain("antigravity");
+    expect(text).toContain("claude");
+    expect(text).toContain("devin");
+    expect(text).toContain("zed");
+    expect(text).toContain("codex");
     expect(text).toContain(".cursor/mcp.json");
     expect(text).toContain(".vscode/mcp.json");
     expect(text).toContain(".agents/mcp_config.json");
+    expect(text).toContain(".mcp.json");
+    expect(text).toContain(".devin/mcp_config.json");
+    expect(text).toContain(".zed/settings.json");
+    expect(text).toContain(".codex/config.toml");
     expect(text).toContain("--client");
 
     const root = runCli(["--help"], repo);
@@ -260,6 +389,10 @@ describe("mcp-health init", () => {
     expect(readme).toContain("mcp-health init");
     expect(readme).toContain("mcp-health init vscode");
     expect(readme).toContain("mcp-health init antigravity");
+    expect(readme).toContain("mcp-health init claude");
+    expect(readme).toContain("mcp-health init devin");
+    expect(readme).toContain("mcp-health init zed");
+    expect(readme).toContain("mcp-health init codex");
     expect(readme).toContain("mcp-health init --write");
     expect(readme).toContain("mcp-health init vscode --write");
     expect(readme).toContain("exit 1 because of a config-level warning (NO_CONFIG)");

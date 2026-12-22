@@ -30,6 +30,23 @@ const ServerEntrySchema = z
     bearerTokenEnvVar: z.string().optional(),
     envHttpHeaders: z.record(z.string(), z.string()).optional(),
     /**
+     * Codex `env_vars`: names to forward from the host, or `{ name, source }`
+     * objects. `source: "remote"` is not a local environment variable.
+     */
+    envVars: z
+      .array(
+        z.union([
+          z.string(),
+          z
+            .object({
+              name: z.string(),
+              source: z.string().optional(),
+            })
+            .passthrough(),
+        ]),
+      )
+      .optional(),
+    /**
      * Stdio working directory for the clients that read it (VS Code,
      * Copilot user config, Gemini CLI, Codex). Other clients may still
      * carry the field; the checker decides whether to use it.
@@ -146,6 +163,70 @@ function asStringRecord(value: unknown): Record<string, string> | undefined {
     out[key] = entry;
   }
   return out;
+}
+
+type CodexEnvVar = string | { name: string; source?: string };
+
+/**
+ * Codex `env_vars` is a list of names, or `{ name, source }` objects.
+ * A string and `source = "local"` read the local environment.
+ * `source = "remote"` is a remote executor variable, not a local name.
+ */
+function parseCodexEnvVars(
+  server: string,
+  value: unknown,
+):
+  | { kind: "absent" }
+  | { kind: "ok"; value: CodexEnvVar[] }
+  | { kind: "error"; error: string } {
+  if (value === undefined) return { kind: "absent" };
+  if (!Array.isArray(value)) {
+    return {
+      kind: "error",
+      error: `mcp_servers.${server}.env_vars must be an array of names or { name, source } objects`,
+    };
+  }
+  const out: CodexEnvVar[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (typeof entry === "string") {
+      out.push(entry);
+      continue;
+    }
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return {
+        kind: "error",
+        error: `mcp_servers.${server}.env_vars[${index}] must be a name or a { name, source } object`,
+      };
+    }
+    const obj = entry as Record<string, unknown>;
+    if (typeof obj.name !== "string") {
+      return {
+        kind: "error",
+        error: `mcp_servers.${server}.env_vars[${index}].name must be a string`,
+      };
+    }
+    if (obj.source !== undefined && typeof obj.source !== "string") {
+      return {
+        kind: "error",
+        error: `mcp_servers.${server}.env_vars[${index}].source must be a string`,
+      };
+    }
+    if (
+      typeof obj.source === "string" &&
+      obj.source !== "local" &&
+      obj.source !== "remote"
+    ) {
+      return {
+        kind: "error",
+        error: `mcp_servers.${server}.env_vars[${index}].source must be "local" or "remote"`,
+      };
+    }
+    out.push({
+      name: obj.name,
+      source: typeof obj.source === "string" ? obj.source : undefined,
+    });
+  }
+  return { kind: "ok", value: out };
 }
 
 function parseCodexToml(path: string, text: string): ConfigFile {
@@ -272,6 +353,15 @@ function parseCodexToml(path: string, text: string): ConfigFile {
         error: `mcp_servers.${name}.cwd must be a string`,
       };
     }
+    const envVars = parseCodexEnvVars(name, entry.env_vars);
+    if (envVars.kind === "error") {
+      return {
+        path,
+        format: "invalid",
+        servers: [],
+        error: envVars.error,
+      };
+    }
     record[name] = {
       command: typeof entry.command === "string" ? entry.command : undefined,
       args,
@@ -285,6 +375,7 @@ function parseCodexToml(path: string, text: string): ConfigFile {
           : undefined,
       envHttpHeaders: envHeaders,
       cwd: typeof entry.cwd === "string" ? entry.cwd : undefined,
+      envVars: envVars.kind === "ok" ? envVars.value : undefined,
     };
   }
 

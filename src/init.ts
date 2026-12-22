@@ -1,7 +1,14 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export type StarterClient = "cursor" | "vscode" | "antigravity";
+export type StarterClient =
+  | "cursor"
+  | "vscode"
+  | "antigravity"
+  | "claude"
+  | "devin"
+  | "zed"
+  | "codex";
 
 /** Pinned package. An unpinned name would be UNPINNED_PACKAGE. */
 const PINNED_PACKAGE = "@modelcontextprotocol/server-filesystem@0.6.2";
@@ -14,13 +21,18 @@ export type StarterConfig = {
   body: string;
 };
 
-const CLIENT_NAMES = "cursor, vscode, or antigravity";
+const CLIENT_NAMES =
+  "cursor, vscode, antigravity, claude, devin, zed, or codex";
 
 export function parseStarterClient(value: string): StarterClient | undefined {
   const key = value.trim().toLowerCase();
   if (key === "cursor") return "cursor";
   if (key === "vscode" || key === "vs-code") return "vscode";
   if (key === "antigravity") return "antigravity";
+  if (key === "claude" || key === "claude-code") return "claude";
+  if (key === "devin") return "devin";
+  if (key === "zed") return "zed";
+  if (key === "codex") return "codex";
   return undefined;
 }
 
@@ -93,15 +105,66 @@ export function starterConfig(client: StarterClient): StarterConfig {
       }),
     };
   }
+  if (client === "antigravity") {
+    return {
+      client,
+      path: ".agents/mcp_config.json",
+      body: json({
+        mcpServers: {
+          filesystem: stdio,
+          remote: { serverUrl: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
+  if (client === "claude") {
+    return {
+      client,
+      path: ".mcp.json",
+      body: json({
+        mcpServers: {
+          filesystem: stdio,
+          remote: { type: "http", url: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
+  if (client === "devin") {
+    return {
+      client,
+      path: ".devin/mcp_config.json",
+      body: json({
+        mcpServers: {
+          filesystem: stdio,
+          remote: { url: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
+  if (client === "zed") {
+    return {
+      client,
+      path: ".zed/settings.json",
+      body: json({
+        context_servers: {
+          filesystem: stdio,
+          remote: { url: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
   return {
     client,
-    path: ".agents/mcp_config.json",
-    body: json({
-      mcpServers: {
-        filesystem: stdio,
-        remote: { serverUrl: "https://example.com/mcp" },
-      },
-    }),
+    path: ".codex/config.toml",
+    body: [
+      "[mcp_servers.filesystem]",
+      'command = "npx"',
+      `args = ["-y", "${PINNED_PACKAGE}", "."]`,
+      "",
+      "[mcp_servers.remote]",
+      'url = "https://example.com/mcp"',
+      "",
+    ].join("\n"),
   };
 }
 
