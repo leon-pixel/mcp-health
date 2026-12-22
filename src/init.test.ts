@@ -259,84 +259,80 @@ describe("mcp-health init", () => {
     }
   });
 
-  it("prints, writes, and scans Claude, Devin, Zed, and Codex starters", async () => {
-    const clients = [
-      {
-        name: "claude",
-        path: ".mcp.json",
-        markers: ['"mcpServers"', '"type": "http"'],
-      },
-      {
-        name: "devin",
-        path: ".devin/mcp_config.json",
-        markers: ['"mcpServers"'],
-      },
-      {
-        name: "zed",
-        path: ".zed/settings.json",
-        markers: ['"context_servers"'],
-      },
-      {
-        name: "codex",
-        path: ".codex/config.toml",
-        markers: ["[mcp_servers.filesystem]", "[mcp_servers.remote]"],
-      },
-    ] as const;
-
-    for (const client of clients) {
-      const dir = mkdtempSync(join(tmpdir(), `mcp-health-init-${client.name}-`));
-      const keep = join(dir, "notes.txt");
-      try {
-        writeFileSync(keep, "keep\n");
-        const printed = runCli(["init", client.name], dir);
-        expect(printed.status).toBe(0);
-        expect(printed.stdout).toBe(formatStarter(starterConfig(client.name)));
-        for (const marker of client.markers) {
-          expect(printed.stdout).toContain(marker);
-        }
-        expect(existsSync(join(dir, client.path))).toBe(false);
-        expect(readFileSync(keep, "utf8")).toBe("keep\n");
-
-        const flagged = runCli(["init", "--client", client.name], dir);
-        expect(flagged.status).toBe(0);
-        expect(flagged.stdout.startsWith(`${client.path}\n`)).toBe(true);
-        expect(existsSync(join(dir, client.path))).toBe(false);
-
-        const wrote = runCli(["init", client.name, "--write"], dir);
-        expect(wrote.status).toBe(0);
-        expect(wrote.stdout).toBe(`${client.path}\n`);
-        expect(readFileSync(join(dir, client.path), "utf8")).toBe(
-          starterConfig(client.name).body,
-        );
-        expect(readFileSync(keep, "utf8")).toBe("keep\n");
-
-        const again = runCli(["init", "--client", client.name, "--write"], dir);
-        expect(again.status).not.toBe(0);
-        expect(again.stderr).toContain(client.path);
-        expect(readFileSync(join(dir, client.path), "utf8")).toBe(
-          starterConfig(client.name).body,
-        );
-        expect(readFileSync(keep, "utf8")).toBe("keep\n");
-
-        const report = await runCheck({ root: dir, includeUserConfig: false, env: {} });
-        const codes = report.servers.flatMap((server) =>
-          server.findings.map((finding) => finding.code),
-        );
-        expect(codes).not.toContain("NO_CONFIG");
-        expect(codes).not.toContain("PLACEHOLDER_ENV");
-        expect(codes).not.toContain("PLACEHOLDER_ARG");
-        expect(codes).not.toContain("PLACEHOLDER_HEADER");
-        expect(codes).not.toContain("UNPINNED_PACKAGE");
-        expect(codes).not.toContain("MISSING_TRANSPORT_TYPE");
-        expect(codes).not.toContain("SCHEMA_ERROR");
-        expect(JSON.stringify(report)).not.toMatch(/YOUR_|your-key-here/);
-        expect(report.summary.fail).toBe(0);
-        expect(report.summary.warn).toBe(0);
-        expect(report.servers.every((server) => server.status === "ok")).toBe(true);
-        expect(codes).toContain("HEALTHY");
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
+  it.each([
+    {
+      name: "claude" as const,
+      path: ".mcp.json",
+      markers: ['"mcpServers"', '"type": "http"'],
+    },
+    {
+      name: "devin" as const,
+      path: ".devin/mcp_config.json",
+      markers: ['"mcpServers"'],
+    },
+    {
+      name: "zed" as const,
+      path: ".zed/settings.json",
+      markers: ['"context_servers"'],
+    },
+    {
+      name: "codex" as const,
+      path: ".codex/config.toml",
+      markers: ["[mcp_servers.filesystem]", "[mcp_servers.remote]"],
+    },
+  ])("prints, writes, and scans the $name starter", async (client) => {
+    const dir = mkdtempSync(join(tmpdir(), `mcp-health-init-${client.name}-`));
+    const keep = join(dir, "notes.txt");
+    try {
+      writeFileSync(keep, "keep\n");
+      const printed = runCli(["init", client.name], dir);
+      expect(printed.status).toBe(0);
+      expect(printed.stdout).toBe(formatStarter(starterConfig(client.name)));
+      for (const marker of client.markers) {
+        expect(printed.stdout).toContain(marker);
       }
+      expect(existsSync(join(dir, client.path))).toBe(false);
+      expect(readFileSync(keep, "utf8")).toBe("keep\n");
+
+      const flagged = runCli(["init", "--client", client.name], dir);
+      expect(flagged.status).toBe(0);
+      expect(flagged.stdout.startsWith(`${client.path}\n`)).toBe(true);
+      expect(existsSync(join(dir, client.path))).toBe(false);
+
+      const wrote = runCli(["init", client.name, "--write"], dir);
+      expect(wrote.status).toBe(0);
+      expect(wrote.stdout).toBe(`${client.path}\n`);
+      expect(readFileSync(join(dir, client.path), "utf8")).toBe(
+        starterConfig(client.name).body,
+      );
+      expect(readFileSync(keep, "utf8")).toBe("keep\n");
+
+      const again = runCli(["init", "--client", client.name, "--write"], dir);
+      expect(again.status).not.toBe(0);
+      expect(again.stderr).toContain(client.path);
+      expect(readFileSync(join(dir, client.path), "utf8")).toBe(
+        starterConfig(client.name).body,
+      );
+      expect(readFileSync(keep, "utf8")).toBe("keep\n");
+
+      const report = await runCheck({ root: dir, includeUserConfig: false, env: {} });
+      const codes = report.servers.flatMap((server) =>
+        server.findings.map((finding) => finding.code),
+      );
+      expect(codes).not.toContain("NO_CONFIG");
+      expect(codes).not.toContain("PLACEHOLDER_ENV");
+      expect(codes).not.toContain("PLACEHOLDER_ARG");
+      expect(codes).not.toContain("PLACEHOLDER_HEADER");
+      expect(codes).not.toContain("UNPINNED_PACKAGE");
+      expect(codes).not.toContain("MISSING_TRANSPORT_TYPE");
+      expect(codes).not.toContain("SCHEMA_ERROR");
+      expect(JSON.stringify(report)).not.toMatch(/YOUR_|your-key-here/);
+      expect(report.summary.fail).toBe(0);
+      expect(report.summary.warn).toBe(0);
+      expect(report.servers.every((server) => server.status === "ok")).toBe(true);
+      expect(codes).toContain("HEALTHY");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
