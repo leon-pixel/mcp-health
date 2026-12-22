@@ -1158,6 +1158,7 @@ function readsEnvFile(file: string, format: ConfigFile["format"]): boolean {
     ".vscode",
     ".gemini",
     ".windsurf",
+    ".devin",
     ".zed",
     ".codex",
     ".claude",

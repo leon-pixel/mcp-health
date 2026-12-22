@@ -789,6 +789,18 @@ function parseOpenCodeEntry(
 }
 
 /**
+ * Devin project MCP files. Dedicated `mcp_config.json` files, and the older
+ * `config.json` settings files that may still hold `mcpServers`.
+ * A file with no `mcpServers` key is normal.
+ */
+export function isDevinProjectMcpFile(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/");
+  return /(?:^|\/)\.devin\/(?:mcp_config(?:\.local)?|config(?:\.local)?)\.json$/.test(
+    normalized,
+  );
+}
+
+/**
  * Antigravity `mcp_config.json` (project `.agents/` or user `~/.gemini/config/`).
  * A file with no `mcpServers` key is normal. Windsurf and Devin `mcp_config.json`
  * paths do not match.
@@ -1024,6 +1036,7 @@ export function isOptionalMcpFile(
     isGooseConfig(path) ||
     isOpenCodeConfigFile(path, options) ||
     isRooMcpFile(path, options) ||
+    isDevinProjectMcpFile(path) ||
     isClaudeUserConfig(path) ||
     isContinueConfig(path)
   );
