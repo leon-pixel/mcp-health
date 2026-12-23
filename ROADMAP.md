@@ -55,7 +55,7 @@ Patch release on top of the published 1.2.0 package. IDE input variables and dis
 
 npm `latest` and the `v1` Action tag track the published `1.5.0` release. `package.json` stays `1.5.0` until a release tag is pushed. `main` has the unreleased checks in [CHANGELOG.md](./CHANGELOG.md), including nested scans, finding suppression, `init`, catalog snapshot/diff, Devin project MCP configs, and the clients added since 1.5.0.
 
-Still open: [copy-paste fixes for the remaining first-run findings](https://github.com/leon-pixel/mcp-health/issues/125), [README commands that npm latest 1.5.0 does not have](https://github.com/leon-pixel/mcp-health/issues/126), [init starters for Claude Code, Devin, Zed, and Codex](https://github.com/leon-pixel/mcp-health/issues/127), and [Codex `env_vars`](https://github.com/leon-pixel/mcp-health/issues/128).
+Still open: [README commands that npm latest 1.5.0 does not have](https://github.com/leon-pixel/mcp-health/issues/126), [init starters for Claude Code, Devin, Zed, and Codex](https://github.com/leon-pixel/mcp-health/issues/127), [Codex `env_vars`](https://github.com/leon-pixel/mcp-health/issues/128), [Cline IDE extension MCP settings](https://github.com/leon-pixel/mcp-health/issues/133), [Trae project `.trae/mcp.json`](https://github.com/leon-pixel/mcp-health/issues/134), [Qwen Code MCP settings](https://github.com/leon-pixel/mcp-health/issues/135), [copy-paste fixes for schema, parse, empty, and probe findings](https://github.com/leon-pixel/mcp-health/issues/136), and [running `check` when `mcp-health` is invoked with no command](https://github.com/leon-pixel/mcp-health/issues/137).
 
 The report includes a copy-paste fix for a finding and does not write config files.
 

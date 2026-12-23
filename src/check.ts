@@ -252,7 +252,7 @@ function configuredUrlField(server: ParsedServer): string {
   return "url";
 }
 
-/** Cursor, Kiro, and Amazon Q `disabled: true`, or Codex, Zed, OpenCode, and Goose `enabled: false`. */
+/** Cursor, Kiro, Amazon Q, Roo, and Cline `disabled: true`, or Codex, Zed, OpenCode, and Goose `enabled: false`. */
 export function isServerDisabled(server: ParsedServer): boolean {
   return server.raw.disabled === true || server.raw.enabled === false;
 }

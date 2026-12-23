@@ -275,6 +275,16 @@ const ROO_EDITOR_PRODUCTS = ["Code", "Code - Insiders", "VSCodium", "Cursor"] as
 
 const ROO_EXTENSION_ID = "rooveterinaryinc.roo-cline";
 
+/**
+ * Editors that can host the Cline extension.
+ * Cursor is included because Cline's globalStorage follows the editor.
+ * Windsurf is not in this list.
+ */
+const CLINE_EDITOR_PRODUCTS = ["Code", "Code - Insiders", "VSCodium", "Cursor"] as const;
+
+/** Cline's original extension id. The settings file keeps that directory name. */
+const CLINE_EXTENSION_ID = "saoudrizwan.claude-dev";
+
 /** Current global file, then the legacy name still present on unmigrated installs. */
 const ROO_SETTINGS_FILES = ["mcp_settings.json", "cline_mcp_settings.json"] as const;
 
@@ -363,9 +373,10 @@ function claudeCodeUserPath(options: LocateOptions = {}): string {
 }
 
 /**
- * Cline reads one user file.
+ * Cline CLI user file.
  * `CLINE_MCP_SETTINGS_PATH` replaces it.
  * Otherwise `CLINE_DATA_DIR` replaces `~/.cline/data`.
+ * The IDE extension files are separate and are not moved by those variables.
  */
 function clineUserPath(options: LocateOptions = {}): string {
   const { home, env } = locate(options);
@@ -374,6 +385,25 @@ function clineUserPath(options: LocateOptions = {}): string {
   const dataDir = env.CLINE_DATA_DIR?.trim();
   if (dataDir) return join(dataDir, "settings", "cline_mcp_settings.json");
   return join(home, ".cline", "data", "settings", "cline_mcp_settings.json");
+}
+
+/**
+ * Cline IDE extension MCP configs.
+ * Each host editor stores `cline_mcp_settings.json` under
+ * `User/globalStorage/saoudrizwan.claude-dev/settings/`.
+ * Windsurf globalStorage and `~/.vscode-server` are not included.
+ */
+function clineExtensionUserPaths(options: LocateOptions = {}): string[] {
+  return productDataDirs(CLINE_EDITOR_PRODUCTS, options).map((dir) =>
+    join(
+      dir,
+      "User",
+      "globalStorage",
+      CLINE_EXTENSION_ID,
+      "settings",
+      "cline_mcp_settings.json",
+    ),
+  );
 }
 
 function continueBlockFiles(root: string): string[] {
@@ -499,6 +529,7 @@ function userLevelPaths(options: LocateOptions = {}): string[] {
     join(home, ".continue", "config.yaml"),
     join(home, ".junie", "mcp", "mcp.json"),
     clineUserPath(options),
+    ...clineExtensionUserPaths(options),
     ...rooUserPaths(options),
   ];
 }
@@ -632,6 +663,7 @@ export const __testing = {
   claudeDesktopPaths,
   claudeCodeUserPath,
   clineUserPath,
+  clineExtensionUserPaths,
   geminiUserPath,
   antigravityUserPath,
   kiroUserPath,

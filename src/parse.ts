@@ -997,6 +997,20 @@ function parseGooseEntry(
 }
 
 /**
+ * Cline IDE extension `cline_mcp_settings.json` under
+ * `saoudrizwan.claude-dev/settings/`. The CLI file under `~/.cline/` is a
+ * different path. A copy with no `mcpServers` key is normal.
+ */
+function isClineExtensionMcpFile(path: string, options: ParseOptions = {}): boolean {
+  const platform = options.platform ?? process.platform;
+  let normalized = path.replace(/\\/g, "/");
+  if (platform === "win32") normalized = normalized.toLowerCase();
+  return normalized.endsWith(
+    "/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+  );
+}
+
+/**
  * Roo Code project `.roo/mcp.json`, and the user globalStorage files
  * `mcp_settings.json` and legacy `cline_mcp_settings.json`.
  * A copy with no `mcpServers` key is normal. Other `mcp.json` files do not match.
@@ -1035,6 +1049,7 @@ export function isOptionalMcpFile(
     isAmpSettings(path) ||
     isGooseConfig(path) ||
     isOpenCodeConfigFile(path, options) ||
+    isClineExtensionMcpFile(path, options) ||
     isRooMcpFile(path, options) ||
     isDevinProjectMcpFile(path) ||
     isClaudeUserConfig(path) ||

@@ -901,6 +901,167 @@ describe("Cline user settings", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  function extensionFile(base: string, product: string): string {
+    return join(
+      base,
+      product,
+      "User",
+      "globalStorage",
+      "saoudrizwan.claude-dev",
+      "settings",
+      "cline_mcp_settings.json",
+    );
+  }
+
+  it("reads the Cline IDE extension file unless --no-user", async () => {
+    const root = mkdtempSync(join(tmpdir(), "mcp-health-cline-ext-"));
+    const home = mkdtempSync(join(tmpdir(), "mcp-health-cline-ext-home-"));
+    const xdg = join(home, "xdg");
+    const appData = join(home, "AppData", "Roaming");
+    const cliFile = join(home, ".cline", "data", "settings", "cline_mcp_settings.json");
+    const secret = "cline-ext-secret-do-not-print";
+    try {
+      expect(__testing.clineExtensionUserPaths({ platform: "linux", home, env: {} })).toContain(
+        extensionFile(join(home, ".config"), "Code"),
+      );
+      expect(
+        __testing.clineExtensionUserPaths({
+          platform: "linux",
+          home,
+          env: { XDG_CONFIG_HOME: "relative/xdg" },
+        }),
+      ).toContain(extensionFile(join(home, ".config"), "Cursor"));
+      expect(
+        __testing.clineExtensionUserPaths({
+          platform: "linux",
+          home,
+          env: { XDG_CONFIG_HOME: xdg },
+        }),
+      ).toEqual(
+        expect.arrayContaining([
+          extensionFile(xdg, "Code"),
+          extensionFile(xdg, "Code - Insiders"),
+          extensionFile(xdg, "VSCodium"),
+          extensionFile(xdg, "Cursor"),
+        ]),
+      );
+      expect(
+        __testing.clineExtensionUserPaths({
+          platform: "darwin",
+          home,
+          env: { XDG_CONFIG_HOME: xdg },
+        }),
+      ).toContain(extensionFile(join(home, "Library", "Application Support"), "Cursor"));
+      expect(
+        __testing.clineExtensionUserPaths({
+          platform: "win32",
+          home,
+          env: { APPDATA: "  ", XDG_CONFIG_HOME: xdg },
+        }),
+      ).toContain(extensionFile(join(home, "AppData", "Roaming"), "Code"));
+      expect(
+        __testing.clineExtensionUserPaths({
+          platform: "win32",
+          home,
+          env: { APPDATA: appData },
+        }),
+      ).toContain(extensionFile(appData, "VSCodium"));
+      expect(
+        __testing.clineExtensionUserPaths({ platform: "linux", home, env: {} }).some((entry) =>
+          entry.includes(".windsurf") || entry.includes("vscode-server"),
+        ),
+      ).toBe(false);
+
+      const absent = await runCheck({
+        root,
+        includeUserConfig: true,
+        home,
+        platform: "linux",
+        env: {},
+      });
+      expect(codes(absent)).toEqual(["NO_CONFIG"]);
+      expect(codes(absent)).not.toContain("FILE_NOT_FOUND");
+
+      const userFile = extensionFile(join(home, ".config"), "Code");
+      expect(isOptionalMcpFile(userFile)).toBe(true);
+      writeServers(cliFile, "fromCli", "cline-cli-secret-do-not-print");
+      const extensionOriginal = JSON.stringify({
+        mcpServers: {
+          fromCli: { command: "node", args: ["--version"] },
+          fromExt: {
+            command: "npx",
+            args: ["-y", "@scope/cline-ext"],
+            env: { TOKEN: secret },
+            autoApprove: ["search"],
+          },
+          remote: {
+            type: "streamableHttp",
+            url: "https://example.com/mcp",
+            autoApprove: ["search"],
+          },
+          paused: { command: "definitely-missing-binary-xyz", disabled: true },
+        },
+      });
+      mkdirSync(dirname(userFile), { recursive: true });
+      writeFileSync(userFile, extensionOriginal);
+
+      const included = await runCheck({
+        root,
+        includeUserConfig: true,
+        home,
+        platform: "linux",
+        env: { XDG_CONFIG_HOME: " " },
+      });
+      expect(readFileSync(userFile, "utf8")).toBe(extensionOriginal);
+      expect(included.files).toContain(userFile);
+      expect(included.files).toContain(cliFile);
+      const shared = included.servers.filter((server) => server.name === "fromCli");
+      expect(shared).toHaveLength(2);
+      expect(shared.every((server) => server.scope === "user")).toBe(true);
+      const byName = new Map(
+        included.servers
+          .filter((server) => server.file === userFile)
+          .map((server) => [server.name, server]),
+      );
+      expect(byName.get("fromExt")?.scope).toBe("user");
+      expect(byName.get("fromExt")?.findings.map((finding) => finding.code)).toContain(
+        "UNPINNED_PACKAGE",
+      );
+      expect(byName.get("remote")?.transport).toBe("http");
+      expect(byName.get("paused")?.findings.map((finding) => finding.code)).toEqual(["DISABLED"]);
+      expect(codes(included)).not.toContain("SCHEMA_ERROR");
+      expect(codes(included)).not.toContain("FILE_NOT_FOUND");
+      expectSecretsHidden(included, [secret, "cline-cli-secret-do-not-print"]);
+
+      const skipped = await runCheck({
+        root,
+        includeUserConfig: false,
+        home,
+        platform: "linux",
+        env: {},
+      });
+      expect(skipped.files).not.toContain(userFile);
+      expect(skipped.files).not.toContain(cliFile);
+      expect(names(skipped)).not.toContain("fromExt");
+      expect(codes(skipped)).toEqual(["NO_CONFIG"]);
+
+      writeFileSync(userFile, JSON.stringify({ other: secret }));
+      const noSection = await runCheck({
+        root,
+        includeUserConfig: true,
+        home,
+        platform: "linux",
+        env: {},
+      });
+      expect(codes(noSection)).toContain("SKIPPED_NO_MCP");
+      expect(codes(noSection)).not.toContain("NO_MCP_SECTION");
+      expectSecretsHidden(noSection, [secret]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Gemini CLI settings.json", () => {
