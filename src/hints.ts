@@ -119,3 +119,91 @@ export function authEnvUnsetHint(envName: string): string {
 export function mcpServersIgnoredHint(destination: ".mcp.json" | "~/.claude.json"): string {
   return `Move mcpServers to ${JSON.stringify(destination)}.`;
 }
+
+const SCHEMA_ROOTS = new Set([
+  "mcpServers",
+  "amp.mcpServers",
+  "servers",
+  "context_servers",
+  "mcp_servers",
+  "mcp",
+  "extensions",
+]);
+
+/**
+ * First schema path in a SCHEMA_ERROR message.
+ * The rest of the message can include a received type; values stay out.
+ */
+export function schemaPathFromError(message: string): string | undefined {
+  const first = oneLine(message).split("; ")[0] ?? "";
+  const colon = first.indexOf(": ");
+  const head = colon > 0 ? first.slice(0, colon) : first;
+  const dotted = head.match(/^((?:amp\.)?[A-Za-z_][\w.-]*(?:\.[\w.-]+)*)/);
+  const candidate = dotted?.[1];
+  if (!candidate) return undefined;
+  if (candidate.includes(".") || SCHEMA_ROOTS.has(candidate)) return candidate;
+  return undefined;
+}
+
+/** Names the schema path when the message has one. Does not copy received values. */
+export function schemaErrorHint(filePath: string, message: string): string {
+  const file = JSON.stringify(oneLine(filePath));
+  const path = schemaPathFromError(message);
+  if (path) {
+    return `Change ${path} in ${file} so it matches the expected type.`;
+  }
+  return `Fix the schema error in ${file}.`;
+}
+
+/**
+ * Names the file only. Parser detail can quote a snippet of the config,
+ * so it is not copied into the hint.
+ */
+export function parseErrorHint(filePath: string, message = ""): string {
+  const file = JSON.stringify(oneLine(filePath));
+  const text = oneLine(message);
+  if (text.startsWith("Invalid TOML")) return `Fix the TOML syntax in ${file}.`;
+  if (text.startsWith("Invalid YAML")) return `Fix the YAML syntax in ${file}.`;
+  return `Fix the JSON syntax in ${file}.`;
+}
+
+/** Map key that holds servers in this config file. */
+export function emptyServerMapName(filePath: string, format: string): string {
+  const normalized = filePath.replace(/\\/g, "/");
+  if (
+    /(?:^|\/)\.amp\/settings\.jsonc?$/.test(normalized) ||
+    /(?:^|\/)\.config\/amp\/settings\.jsonc?$/.test(normalized)
+  ) {
+    return "amp.mcpServers";
+  }
+  if (format === "servers") return "servers";
+  if (format === "contextServers") return "context_servers";
+  if (format === "codex") return "mcp_servers";
+  if (format === "opencode") return "mcp";
+  if (format === "goose") return "extensions";
+  return "mcpServers";
+}
+
+export function emptyServersHint(filePath: string, mapName: string): string {
+  return `Add a server to the empty ${oneLine(mapName)} map in ${JSON.stringify(oneLine(filePath))}.`;
+}
+
+export function emptyToolsHint(): string {
+  return "Add a tool, or rerun --probe with --no-tools to skip the tools/list step.";
+}
+
+export function toolsListFailedHint(): string {
+  return "Fix the server so the tools/list probe step succeeds, or rerun with --no-tools.";
+}
+
+export function probeFailedHint(): string {
+  return "Fix the server so the initialize probe step succeeds, then rerun --probe.";
+}
+
+/** Hint for the probe warn/fail codes that name a probe step. Other codes stay unchanged. */
+export function probeFindingHint(code: string): string | undefined {
+  if (code === "EMPTY_TOOLS") return emptyToolsHint();
+  if (code === "TOOLS_LIST_FAILED") return toolsListFailedHint();
+  if (code === "PROBE_FAILED") return probeFailedHint();
+  return undefined;
+}
