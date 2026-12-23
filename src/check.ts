@@ -12,6 +12,8 @@ import {
   badUrlHint,
   badUrlProtocolHint,
   commandNotFoundHint,
+  emptyServerMapName,
+  emptyServersHint,
   envFileMissingHint,
   mcpServersIgnoredHint,
   missingTransportTypeHint,
@@ -20,6 +22,7 @@ import {
   placeholderArgHint,
   placeholderEnvHint,
   placeholderHeaderHint,
+  schemaErrorHint,
   scriptNotFoundHint,
   unpinnedPackageHint,
   unresolvedVariableHint,
@@ -814,10 +817,12 @@ export function checkConfig(
       });
       return { findings, perServer };
     }
+    const schemaMessage = file.error ?? "MCP config failed schema validation";
     findings.push({
       severity: "fail",
       code: "SCHEMA_ERROR",
-      message: file.error ?? "MCP config failed schema validation",
+      message: schemaMessage,
+      hint: schemaErrorHint(file.path, schemaMessage),
       file: file.path,
     });
     return { findings, perServer };
@@ -849,6 +854,7 @@ export function checkConfig(
       severity: "warn",
       code: "EMPTY_SERVERS",
       message: "Config contains an empty server map",
+      hint: emptyServersHint(file.path, emptyServerMapName(file.path, file.format)),
       file: file.path,
     });
   }

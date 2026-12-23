@@ -7,13 +7,21 @@ import { describe, expect, it } from "vitest";
 import {
   authEnvUnsetHint,
   commandNotFoundHint,
+  emptyServerMapName,
+  emptyServersHint,
+  emptyToolsHint,
   mcpServersIgnoredHint,
   missingTransportTypeHint,
   noTransportHint,
   npxNoPackageHint,
+  parseErrorHint,
   placeholderArgHint,
   placeholderEnvHint,
+  probeFailedHint,
+  schemaErrorHint,
+  schemaPathFromError,
   scriptNotFoundHint,
+  toolsListFailedHint,
   unpinnedPackageHint,
   unresolvedVariableHint,
 } from "./hints.js";
@@ -35,6 +43,10 @@ const BAD_URL = "not a url";
 const PLACEHOLDER_ARG_VALUE = "YOUR_ARG_SECRET_DO_NOT_PRINT";
 const AUTH_ENV_NAME = "MCP_HEALTH_HINT_AUTH_UNSET_ZZ";
 const UNRESOLVED_ENV_NAME = "MCP_HEALTH_HINT_UNRESOLVED_ZZ";
+const SCHEMA_SECRET = "SCHEMA_SECRET_DO_NOT_PRINT";
+const PARSE_SECRET = "PARSE_SECRET_DO_NOT_PRINT";
+const PROBE_ENV_SECRET = "PROBE_ENV_SECRET_DO_NOT_PRINT";
+const PROBE_HEADER_SECRET = "PROBE_HEADER_SECRET_DO_NOT_PRINT";
 
 const FINDING_KEYS = ["code", "file", "hint", "message", "server", "severity"];
 
@@ -122,6 +134,60 @@ describe("hint sentences", () => {
     expect(mcpServersIgnoredHint(".mcp.json")).toBe('Move mcpServers to ".mcp.json".');
     expect(mcpServersIgnoredHint("~/.claude.json")).toBe(
       'Move mcpServers to "~/.claude.json".',
+    );
+    expect(
+      schemaPathFromError(
+        "mcpServers.api.env.PORT: Invalid input: expected string, received number",
+      ),
+    ).toBe("mcpServers.api.env.PORT");
+    expect(schemaPathFromError("mcp_servers.api.env values must be strings")).toBe(
+      "mcp_servers.api.env",
+    );
+    expect(schemaPathFromError("mcp_servers must be a table of servers")).toBe(
+      "mcp_servers",
+    );
+    expect(
+      schemaErrorHint(
+        ".cursor/mcp.json",
+        "mcpServers.api.env.PORT: Invalid input: expected string, received number",
+      ),
+    ).toBe(
+      'Change mcpServers.api.env.PORT in ".cursor/mcp.json" so it matches the expected type.',
+    );
+    expect(schemaErrorHint("mcp.json", "MCP config failed schema validation")).toBe(
+      'Fix the schema error in "mcp.json".',
+    );
+    expect(parseErrorHint(".cursor/mcp.json", "Invalid JSON in .cursor/mcp.json: boom")).toBe(
+      'Fix the JSON syntax in ".cursor/mcp.json".',
+    );
+    expect(parseErrorHint("config.toml", "Invalid TOML in config.toml: boom")).toBe(
+      'Fix the TOML syntax in "config.toml".',
+    );
+    expect(parseErrorHint("config.yaml", "Invalid YAML in config.yaml: boom")).toBe(
+      'Fix the YAML syntax in "config.yaml".',
+    );
+    expect(emptyServerMapName(".cursor/mcp.json", "mcpServers")).toBe("mcpServers");
+    expect(emptyServerMapName(".vscode/mcp.json", "servers")).toBe("servers");
+    expect(emptyServerMapName(".zed/settings.json", "contextServers")).toBe(
+      "context_servers",
+    );
+    expect(emptyServerMapName(".codex/config.toml", "codex")).toBe("mcp_servers");
+    expect(emptyServerMapName("opencode.json", "opencode")).toBe("mcp");
+    expect(emptyServerMapName("config.yaml", "goose")).toBe("extensions");
+    expect(emptyServerMapName(".amp/settings.json", "mcpServers")).toBe(
+      "amp.mcpServers",
+    );
+    expect(emptyServersHint("mcp.json", "mcpServers")).toBe(
+      'Add a server to the empty mcpServers map in "mcp.json".',
+    );
+    expect(emptyToolsHint()).toBe(
+      "Add a tool, or rerun --probe with --no-tools to skip the tools/list step.",
+    );
+    expect(toolsListFailedHint()).toBe(
+      "Fix the server so the tools/list probe step succeeds, or rerun with --no-tools.",
+    );
+    expect(probeFailedHint()).toBe(
+      "Fix the server so the initialize probe step succeeds, then rerun --probe.",
     );
   });
 });
@@ -572,6 +638,297 @@ describe("copy-paste fixes", () => {
       else process.env[UNRESOLVED_ENV_NAME] = previousUnresolved;
       rmSync(root, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("prints one hint per schema, parse, empty, and probe code and does not rewrite configs", async () => {
+    const schemaRoot = mkdtempSync(join(tmpdir(), "mcp-health-hints-schema-"));
+    const parseRoot = mkdtempSync(join(tmpdir(), "mcp-health-hints-parse-"));
+    const emptyRoot = mkdtempSync(join(tmpdir(), "mcp-health-hints-empty-"));
+    const vscodeRoot = mkdtempSync(join(tmpdir(), "mcp-health-hints-empty-vscode-"));
+    const httpRoot = mkdtempSync(join(tmpdir(), "mcp-health-hints-http-"));
+    const existingRoot = mkdtempSync(join(tmpdir(), "mcp-health-hints-existing-"));
+    const schemaFile = writeJson(schemaRoot, ".cursor/mcp.json", {
+      mcpServers: {
+        api: {
+          command: "node",
+          args: ["--version"],
+          env: { PORT: 3000, API_KEY: SCHEMA_SECRET },
+          headers: { Authorization: `Bearer ${HEADER_SECRET}` },
+        },
+      },
+    });
+    const parseFile = join(parseRoot, ".cursor/mcp.json");
+    mkdirSync(dirname(parseFile), { recursive: true });
+    writeFileSync(
+      parseFile,
+      `{ "mcpServers": { "api": { "command": "node", "env": { "TOKEN": "${PARSE_SECRET}" } }\n`,
+    );
+    const emptyFile = writeJson(emptyRoot, "mcp.json", { mcpServers: {} });
+    const vscodeFile = writeJson(vscodeRoot, ".vscode/mcp.json", { servers: {} });
+    const probeToolsFile = join(repo, "fixtures", "probe-tools", "mcp.json");
+    const probeExitFile = join(repo, "fixtures", "probe-exit", "mcp.json");
+    const httpFile = writeJson(httpRoot, "mcp.json", {
+      mcpServers: {
+        remote: {
+          url: "http://127.0.0.1:1/mcp",
+          headers: { Authorization: `Bearer ${PROBE_HEADER_SECRET}` },
+          env: { TOKEN: PROBE_ENV_SECRET },
+        },
+      },
+    });
+    const existingFile = writeJson(existingRoot, ".cursor/mcp.json", {
+      mcpServers: {
+        "broken-binary": {
+          command: "definitely-not-a-real-mcp-binary-xyz",
+        },
+        unpinned: {
+          command: "npx",
+          args: ["-y", "@modelcontextprotocol/server-memory"],
+        },
+        "missing-script": {
+          command: "node",
+          args: ["./nope.mjs"],
+        },
+      },
+    });
+    const before = [
+      schemaFile,
+      parseFile,
+      emptyFile,
+      vscodeFile,
+      probeToolsFile,
+      probeExitFile,
+      httpFile,
+      existingFile,
+    ].map((file) => readFileSync(file));
+
+    try {
+      const schemaReport = await runCheck({
+        root: schemaRoot,
+        includeUserConfig: false,
+      });
+      const parseReport = await runCheck({
+        root: parseRoot,
+        includeUserConfig: false,
+      });
+      const emptyReport = await runCheck({
+        root: emptyRoot,
+        includeUserConfig: false,
+      });
+      const vscodeReport = await runCheck({
+        root: vscodeRoot,
+        includeUserConfig: false,
+      });
+      const toolsReport = await runCheck({
+        root: join(repo, "fixtures", "probe-tools"),
+        includeUserConfig: false,
+        probe: true,
+        probeTimeoutMs: 4000,
+      });
+      const exitReport = await runCheck({
+        root: join(repo, "fixtures", "probe-exit"),
+        includeUserConfig: false,
+        probe: true,
+        probeTimeoutMs: 4000,
+      });
+      const httpReport = await runCheck({
+        root: httpRoot,
+        includeUserConfig: false,
+        probe: true,
+        probeTimeoutMs: 4000,
+      });
+      const existingReport = await runCheck({
+        root: existingRoot,
+        includeUserConfig: false,
+      });
+
+      expect(
+        [
+          schemaFile,
+          parseFile,
+          emptyFile,
+          vscodeFile,
+          probeToolsFile,
+          probeExitFile,
+          httpFile,
+          existingFile,
+        ].map((file) => readFileSync(file)),
+      ).toEqual(before);
+
+      expect(exitCode(schemaReport)).toBe(2);
+      expect(exitCode(parseReport)).toBe(2);
+      expect(exitCode(emptyReport)).toBe(1);
+      expect(exitCode(toolsReport)).toBe(1);
+      expect(exitCode(exitReport)).toBe(2);
+      expect(exitCode(httpReport)).toBe(2);
+
+      const schemaFinding = schemaReport.servers
+        .flatMap((server) => server.findings)
+        .find((finding) => finding.code === "SCHEMA_ERROR");
+      const schemaHint = schemaErrorHint(schemaFile, schemaFinding?.message ?? "");
+      expect(schemaFinding?.hint).toBe(schemaHint);
+      expect(schemaHint).toContain("mcpServers.api.env.PORT");
+      expect(schemaHint).toContain(schemaFile);
+      expect(schemaHint).not.toContain(SCHEMA_SECRET);
+      expect(schemaHint).not.toContain(HEADER_SECRET);
+
+      const parseFinding = parseReport.servers
+        .flatMap((server) => server.findings)
+        .find((finding) => finding.code === "PARSE_ERROR");
+      const parseHint = parseErrorHint(parseFile, parseFinding?.message ?? "");
+      expect(parseFinding?.hint).toBe(parseHint);
+      expect(parseHint).toContain(parseFile);
+      expect(parseHint).not.toContain(PARSE_SECRET);
+
+      const emptyFinding = emptyReport.servers
+        .flatMap((server) => server.findings)
+        .find((finding) => finding.code === "EMPTY_SERVERS");
+      const emptyHint = emptyServersHint(emptyFile, "mcpServers");
+      expect(emptyFinding?.hint).toBe(emptyHint);
+      expect(emptyHint).toContain("mcpServers");
+      expect(emptyHint).toContain(emptyFile);
+
+      const vscodeFinding = vscodeReport.servers
+        .flatMap((server) => server.findings)
+        .find((finding) => finding.code === "EMPTY_SERVERS");
+      expect(vscodeFinding?.hint).toBe(emptyServersHint(vscodeFile, "servers"));
+
+      expect(hintFor(toolsReport, "no-tools", "EMPTY_TOOLS")).toBe(emptyToolsHint());
+      expect(hintFor(toolsReport, "tools-error", "TOOLS_LIST_FAILED")).toBe(
+        toolsListFailedHint(),
+      );
+      expect(hintFor(exitReport, "crash", "PROBE_FAILED")).toBe(probeFailedHint());
+      expect(hintFor(httpReport, "remote", "PROBE_FAILED")).toBe(probeFailedHint());
+      expect(hintFor(toolsReport, "no-tools", "PROBE_OK")).toBe("");
+      expect(
+        toolsReport.servers
+          .find((server) => server.name === "no-tools")
+          ?.findings.find((finding) => finding.code === "PROBE_OK"),
+      ).not.toHaveProperty("hint");
+
+      expect(hintFor(existingReport, "broken-binary", "COMMAND_NOT_FOUND")).toBe(
+        commandNotFoundHint("definitely-not-a-real-mcp-binary-xyz"),
+      );
+      expect(hintFor(existingReport, "unpinned", "UNPINNED_PACKAGE")).toBe(
+        'Change the package argument to "@modelcontextprotocol/server-memory@<version>".',
+      );
+      expect(hintFor(existingReport, "missing-script", "SCRIPT_NOT_FOUND")).toBe(
+        scriptNotFoundHint("./nope.mjs"),
+      );
+
+      const schemaText = formatHuman(schemaReport);
+      expect(schemaText).toContain(`      ${schemaHint}`);
+      expect(formatHuman(parseReport)).toContain(`      ${parseHint}`);
+      expect(formatHuman(emptyReport)).toContain(`      ${emptyHint}`);
+      expect(formatHuman(toolsReport)).toContain(`      ${emptyToolsHint()}`);
+      expect(formatHuman(toolsReport)).toContain(`      ${toolsListFailedHint()}`);
+      expect(formatHuman(exitReport)).toContain(`      ${probeFailedHint()}`);
+      expect(formatHuman(httpReport)).toContain(`      ${probeFailedHint()}`);
+
+      const schemaJson = JSON.parse(formatJson(schemaReport)) as HealthReport;
+      expect(
+        schemaJson.servers
+          .flatMap((server) => server.findings)
+          .find((finding) => finding.code === "SCHEMA_ERROR")?.hint,
+      ).toBe(schemaHint);
+      const parseJson = JSON.parse(formatJson(parseReport)) as HealthReport;
+      expect(
+        parseJson.servers
+          .flatMap((server) => server.findings)
+          .find((finding) => finding.code === "PARSE_ERROR")?.hint,
+      ).toBe(parseHint);
+      const emptyJson = JSON.parse(formatJson(emptyReport)) as HealthReport;
+      expect(
+        emptyJson.servers
+          .flatMap((server) => server.findings)
+          .find((finding) => finding.code === "EMPTY_SERVERS")?.hint,
+      ).toBe(emptyHint);
+      const probeJson = JSON.parse(formatJson(toolsReport)) as HealthReport;
+      expect(
+        probeJson.servers
+          .find((server) => server.name === "no-tools")
+          ?.findings.find((finding) => finding.code === "EMPTY_TOOLS")?.hint,
+      ).toBe(emptyToolsHint());
+
+      const schemaSarif = buildSarif(schemaReport) as {
+        runs: Array<{ results: Array<{ ruleId: string; message: { text: string } }> }>;
+      };
+      expect(
+        schemaSarif.runs[0]?.results.find((result) => result.ruleId === "SCHEMA_ERROR")
+          ?.message.text,
+      ).toContain(schemaHint);
+      const parseSarif = buildSarif(parseReport) as {
+        runs: Array<{ results: Array<{ ruleId: string; message: { text: string } }> }>;
+      };
+      expect(
+        parseSarif.runs[0]?.results.find((result) => result.ruleId === "PARSE_ERROR")
+          ?.message.text,
+      ).toContain(parseHint);
+      const emptySarif = buildSarif(emptyReport) as {
+        runs: Array<{ results: Array<{ ruleId: string; message: { text: string } }> }>;
+      };
+      expect(
+        emptySarif.runs[0]?.results.find((result) => result.ruleId === "EMPTY_SERVERS")
+          ?.message.text,
+      ).toContain(emptyHint);
+      const toolsSarif = buildSarif(toolsReport) as {
+        runs: Array<{ results: Array<{ ruleId: string; message: { text: string } }> }>;
+      };
+      expect(
+        toolsSarif.runs[0]?.results.find((result) => result.ruleId === "EMPTY_TOOLS")
+          ?.message.text,
+      ).toContain(emptyToolsHint());
+      expect(
+        toolsSarif.runs[0]?.results.find(
+          (result) => result.ruleId === "TOOLS_LIST_FAILED",
+        )?.message.text,
+      ).toContain(toolsListFailedHint());
+      const exitSarif = buildSarif(exitReport) as {
+        runs: Array<{ results: Array<{ ruleId: string; message: { text: string } }> }>;
+      };
+      expect(
+        exitSarif.runs[0]?.results.find((result) => result.ruleId === "PROBE_FAILED")
+          ?.message.text,
+      ).toContain(probeFailedHint());
+
+      expect(formatAnnotations(schemaReport)).toContain(schemaHint);
+      expect(formatAnnotations(parseReport)).toContain(parseHint);
+      expect(formatAnnotations(emptyReport)).toContain(emptyHint);
+      expect(formatAnnotations(toolsReport)).toContain(emptyToolsHint());
+      expect(formatAnnotations(toolsReport)).toContain(toolsListFailedHint());
+      expect(formatAnnotations(exitReport)).toContain(probeFailedHint());
+      expect(formatAnnotations(httpReport)).toContain(probeFailedHint());
+
+      for (const report of [
+        schemaReport,
+        parseReport,
+        toolsReport,
+        exitReport,
+        httpReport,
+      ]) {
+        const hints = report.servers
+          .flatMap((server) => server.findings)
+          .map((finding) => finding.hint ?? "")
+          .join("\n");
+        for (const secret of [
+          SCHEMA_SECRET,
+          PARSE_SECRET,
+          HEADER_SECRET,
+          PROBE_ENV_SECRET,
+          PROBE_HEADER_SECRET,
+          "super-secret-tool-token",
+        ]) {
+          expect(hints, secret).not.toContain(secret);
+        }
+      }
+    } finally {
+      rmSync(schemaRoot, { recursive: true, force: true });
+      rmSync(parseRoot, { recursive: true, force: true });
+      rmSync(emptyRoot, { recursive: true, force: true });
+      rmSync(vscodeRoot, { recursive: true, force: true });
+      rmSync(httpRoot, { recursive: true, force: true });
+      rmSync(existingRoot, { recursive: true, force: true });
     }
   });
 
