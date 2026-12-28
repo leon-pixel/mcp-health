@@ -24,6 +24,7 @@ import {
   splitPackageSpec,
 } from "./npm.js";
 import { probeServer, worst } from "./probe.js";
+import { parseErrorHint } from "./hints.js";
 import { applyIgnoreFile } from "./ignore.js";
 import { configWarningFindings } from "./report.js";
 import { expandServerVariables } from "./vars.js";
@@ -162,6 +163,10 @@ export async function runCheck(options: RunOptions): Promise<HealthReport> {
             severity: "fail",
             code: "PARSE_ERROR",
             message: err instanceof Error ? err.message : String(err),
+            hint: parseErrorHint(
+              path,
+              err instanceof Error ? err.message : String(err),
+            ),
             file: path,
           },
         ],

@@ -8,6 +8,7 @@ import {
 import type { CommandPathContext } from "./check.js";
 import { isVsCodeConfigFile } from "./discover.js";
 import { classifyProbeFailure, worstFailureClass } from "./failure.js";
+import { probeFindingHint } from "./hints.js";
 import type {
   Finding,
   ParsedServer,
@@ -422,6 +423,7 @@ function finding(
 ): ProbeResult {
   const failureClass =
     severity === "ok" ? undefined : classifyProbeFailure(code, message);
+  const hint = probeFindingHint(code);
   return {
     status: severity,
     findings: [
@@ -431,6 +433,7 @@ function finding(
         message,
         server,
         file,
+        ...(hint ? { hint } : {}),
         ...(failureClass ? { failureClass } : {}),
       },
     ],
@@ -447,12 +450,14 @@ function oneFinding(
 ): Finding {
   const failureClass =
     severity === "ok" ? undefined : classifyProbeFailure(code, message);
+  const hint = probeFindingHint(code);
   return {
     severity,
     code,
     message,
     server: server.name,
     file,
+    ...(hint ? { hint } : {}),
     ...(failureClass ? { failureClass } : {}),
   };
 }

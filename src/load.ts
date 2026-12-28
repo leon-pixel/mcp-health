@@ -11,6 +11,7 @@ import {
   discoverConfigPaths,
   type LocateOptions,
 } from "./discover.js";
+import { parseErrorHint } from "./hints.js";
 import { configHasServers, parseConfigFile } from "./parse.js";
 import { relativeCatalogFile } from "./catalog.js";
 import type { ConfigScope, Finding, ParsedServer } from "./types.js";
@@ -98,10 +99,12 @@ export function loadConfiguredServers(options: LoadOptions): LoadedProject {
         env: options.env,
       });
     } catch (err) {
+      const parseMessage = err instanceof Error ? err.message : String(err);
       problems.push({
         severity: "fail",
         code: "PARSE_ERROR",
-        message: err instanceof Error ? err.message : String(err),
+        message: parseMessage,
+        hint: parseErrorHint(path, parseMessage),
         file: path,
       });
       continue;
