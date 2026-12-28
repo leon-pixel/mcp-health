@@ -1120,6 +1120,25 @@ export function checkConfig(
       }
     }
 
+    if (file.format === "codex") {
+      const unsetEnvVars = unsetCodexEnvVars(server.raw.envVars);
+      if (unsetEnvVars.length > 0) {
+        const strict = Boolean(options.strictVariables);
+        const hits = unsetEnvVars.map((name) => `${name} in env_vars`);
+        const noun = unsetEnvVars.length === 1 ? "that name" : "those names";
+        local.push({
+          severity: strict ? "fail" : "warn",
+          code: "UNRESOLVED_VARIABLE",
+          message: `Unset Codex env_vars ${unsetEnvVars.join("; ")}. Codex forwards ${noun} from the local environment.${
+            strict ? " --strict-variables is set" : ""
+          }`,
+          hint: unresolvedVariableHint(hits),
+          server: server.name,
+          file: file.path,
+        });
+      }
+    }
+
     const envFile = missingEnvFileFinding(server, file, options.cwd);
     if (envFile) local.push(envFile);
 
@@ -1228,6 +1247,38 @@ function isClaudeCodeEntryFile(path: string): boolean {
     normalized === ".claude.json" ||
     normalized.endsWith("/.claude.json")
   );
+}
+
+/**
+ * Local Codex `env_vars` names that are unset. String entries and
+ * `{ name, source = "local" }` read the local environment. `source = "remote"`
+ * is not a missing local variable. Set values are not returned.
+ */
+function unsetCodexEnvVars(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const unset: string[] = [];
+  for (const entry of value) {
+    const name = codexLocalEnvVarName(entry);
+    if (!name) continue;
+    if (lookupEnv(name, process.env, process.platform) === undefined && !unset.includes(name)) {
+      unset.push(name);
+    }
+  }
+  return unset;
+}
+
+function codexLocalEnvVarName(entry: unknown): string | undefined {
+  if (typeof entry === "string") {
+    const name = entry.trim();
+    return name || undefined;
+  }
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+  const obj = entry as Record<string, unknown>;
+  if (typeof obj.name !== "string") return undefined;
+  const name = obj.name.trim();
+  if (!name) return undefined;
+  if (obj.source === "remote") return undefined;
+  return name;
 }
 
 function isGeminiSettings(path: string): boolean {
