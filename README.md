@@ -20,7 +20,7 @@ Node.js 22.12 or newer.
 
 The npm package name is `@leon-pixel/mcp-health`. The unscoped name `mcp-health` was published by someone else and then unpublished, so npm will not let this project use it. The command name is still `mcp-health`.
 
-Check a repository without reading configs in your home directory. `npx` is enough; a global install is optional.
+Check a repository without reading configs in your home directory. `npx` is enough; a global install is optional. On `main`, a bare `mcp-health` scans the current directory, the same as `mcp-health check .`, including user-level configs. Published 1.5.0 still prints help for a bare invocation.
 
 `npx @leon-pixel/mcp-health` currently installs **1.5.0**. That published CLI only has `check`. `init`, `snapshot`, `diff`, and the other commands added after 1.5.0 live on `main` until the next release.
 
@@ -52,9 +52,10 @@ From that same checkout, `npm run check -- --no-user fixtures/healthy` still run
 
 ## Usage
 
-Published 1.5.0 (`npx @leon-pixel/mcp-health`) accepts `check` and its flags. The examples below that call `init`, `snapshot`, or `diff` need the `main` checkout above, or a later release once one is published.
+Published 1.5.0 (`npx @leon-pixel/mcp-health`) accepts `check` and its flags. The examples below that call `init`, `snapshot`, or `diff` need the `main` checkout above, or a later release once one is published. On `main`, `mcp-health` with no command scans the current directory.
 
 ```bash
+mcp-health
 mcp-health check .
 mcp-health check --no-user fixtures/issues
 mcp-health check --no-user --online fixtures/healthy
