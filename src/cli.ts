@@ -43,8 +43,10 @@ program
   .version(VERSION);
 
 program
-  .command("check")
-  .description("Scan a project (or paths) for MCP config issues")
+  .command("check", { isDefault: true })
+  .description(
+    "Scan a project (or paths) for MCP config issues. Default when no command is given",
+  )
   .argument("[root]", "Project root to scan", ".")
   .option("-f, --file <path>", "Specific config file (repeatable)", collect, [])
   .option("--json", "Print JSON report", false)
