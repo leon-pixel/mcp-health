@@ -124,6 +124,7 @@ describe("--no-user help", () => {
       "Cline",
       "Roo Code",
       "Gemini CLI",
+      "Qwen Code",
       "Antigravity",
       "Kiro",
       "OpenCode",

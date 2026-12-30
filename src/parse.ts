@@ -17,7 +17,7 @@ const ServerEntrySchema = z
     command: z.union([z.string(), CommandObjectSchema]).optional(),
     args: z.array(z.string()).optional(),
     url: z.string().optional(),
-    /** Gemini CLI streamable HTTP endpoint. Wins over `url` and `command`. */
+    /** Gemini CLI and Qwen Code streamable HTTP endpoint. Wins over `url` and `command`. */
     httpUrl: z.string().optional(),
     serverUrl: z.string().optional(),
     type: z.string().optional(),
@@ -48,8 +48,8 @@ const ServerEntrySchema = z
       .optional(),
     /**
      * Stdio working directory for the clients that read it (VS Code,
-     * Copilot user config, Gemini CLI, Codex). Other clients may still
-     * carry the field; the checker decides whether to use it.
+     * Copilot user config, Gemini CLI, Qwen Code, Codex). Other clients
+     * may still carry the field; the checker decides whether to use it.
      */
     cwd: z.string().optional(),
   })
@@ -82,7 +82,7 @@ export type ParseOptions = {
 };
 
 function httpUrl(entry: ServerEntry): string | undefined {
-  // Gemini CLI: httpUrl, then url, then command. serverUrl is Windsurf's name for url.
+  // Gemini CLI and Qwen Code: httpUrl, then url, then command. serverUrl is Windsurf's name for url.
   const url =
     entry.httpUrl?.trim() || entry.url?.trim() || entry.serverUrl?.trim();
   return url || undefined;
@@ -919,6 +919,17 @@ function isKiroMcpConfig(path: string): boolean {
 }
 
 /**
+ * Trae project `.trae/mcp.json`. A file with no `mcpServers` key is normal.
+ * There is no Trae user path. Other `mcp.json` files do not match.
+ */
+function isTraeMcpConfig(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/");
+  return (
+    normalized === ".trae/mcp.json" || normalized.endsWith("/.trae/mcp.json")
+  );
+}
+
+/**
  * Amazon Q Developer `.amazonq/mcp.json`, `.amazonq/default.json`, and the
  * user copies under `~/.aws/amazonq/`. Only `mcpServers` is a server map.
  * Other agent keys, including a `servers` key, are not MCP servers.
@@ -1136,6 +1147,7 @@ export function isOptionalMcpFile(
     normalized.endsWith(".codex/config.toml") ||
     isAntigravityMcpConfig(path) ||
     isKiroMcpConfig(path) ||
+    isTraeMcpConfig(path) ||
     isAmazonQDefaultConfig(path) ||
     isAmpSettings(path) ||
     isGooseConfig(path) ||

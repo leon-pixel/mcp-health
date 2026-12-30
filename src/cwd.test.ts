@@ -71,6 +71,7 @@ describe("stdio cwd and interpreter scripts", () => {
     try {
       mkdirSync(join(root, ".vscode"), { recursive: true });
       mkdirSync(join(root, ".gemini"), { recursive: true });
+      mkdirSync(join(root, ".qwen"), { recursive: true });
       mkdirSync(join(root, ".codex"), { recursive: true });
       mkdirSync(join(root, ".github"), { recursive: true });
       mkdirSync(empty, { recursive: true });
@@ -109,6 +110,12 @@ describe("stdio cwd and interpreter scripts", () => {
         join(root, ".gemini", "settings.json"),
         JSON.stringify({
           mcpServers: { geminiTool: { command: "./tool", cwd: "sub" } },
+        }),
+      );
+      writeFileSync(
+        join(root, ".qwen", "settings.json"),
+        JSON.stringify({
+          mcpServers: { qwenTool: { command: "./tool", cwd: "sub" } },
         }),
       );
       const codexText = [
@@ -230,6 +237,7 @@ describe("stdio cwd and interpreter scripts", () => {
       ).toContain("cwd");
 
       expect(codes(report, "geminiTool")).toEqual(["HEALTHY"]);
+      expect(codes(report, "qwenTool")).toEqual(["HEALTHY"]);
       expect(codes(report, "codexTool")).toEqual(["HEALTHY"]);
       expect(codes(report, "ignoredCwd")).toContain("COMMAND_NOT_FOUND");
       expect(codes(report, "cwdIgnoredForScript")).toEqual(["HEALTHY"]);
