@@ -291,6 +291,8 @@ describe("discoverConfigPaths", () => {
     expect(__testing.PROJECT_CANDIDATES).toContain("opencode.json");
     expect(__testing.PROJECT_CANDIDATES).toContain("opencode.jsonc");
     expect(__testing.PROJECT_CANDIDATES).toContain(".roo/mcp.json");
+    expect(__testing.PROJECT_CANDIDATES).toContain(".trae/mcp.json");
+    expect(__testing.PROJECT_CANDIDATES).toContain(".qwen/settings.json");
     expect(__testing.claudeDesktopPaths().length).toBeGreaterThan(0);
   });
 
@@ -316,6 +318,8 @@ describe("discoverConfigPaths", () => {
       ),
     ).toBe(true);
     expect(normalized.some((p) => p.endsWith("/.codex/config.toml"))).toBe(true);
+    expect(normalized.some((p) => p.endsWith("/.qwen/settings.json"))).toBe(true);
+    expect(normalized.some((p) => p.includes("/.trae/"))).toBe(false);
 
     const empty = mkdtempSync(join(tmpdir(), "mcp-health-empty-"));
     try {

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "trae-local": {
+      "command": "node",
+      "args": ["--version"]
+    },
+    "trae-remote": {
+      "url": "https://example.com/mcp"
+    }
+  }
+}

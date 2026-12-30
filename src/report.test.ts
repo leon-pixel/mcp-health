@@ -26,6 +26,8 @@ describe("zero-config check", () => {
       expect(message).toContain(".cursor/mcp.json");
       expect(message).toContain(".vscode/mcp.json");
       expect(message).toContain("Gemini CLI");
+      expect(message).toContain("Qwen Code");
+      expect(message).toContain("Trae");
       expect(message).toContain("Antigravity");
       expect(message).toContain("Kiro");
       expect(message).toContain("OpenCode");

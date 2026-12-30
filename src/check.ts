@@ -715,8 +715,8 @@ export function interpreterScriptArg(
 }
 
 /**
- * VS Code, Copilot's user file, Gemini CLI, and Codex start stdio in `cwd`.
- * Copilot's project file and every other client do not.
+ * VS Code, Copilot's user file, Gemini CLI, Qwen Code, and Codex start stdio
+ * in `cwd`. Copilot's project file and every other client do not.
  */
 function honorsConfiguredCwd(
   file: Pick<ConfigFile, "path" | "format">,
@@ -725,6 +725,7 @@ function honorsConfiguredCwd(
   if (file.format === "codex") return true;
   if (isVsCodeConfigFile(file.path, options)) return true;
   if (isGeminiSettings(file.path)) return true;
+  if (isQwenSettings(file.path)) return true;
   if (isCopilotUserConfigFile(file.path, options)) return true;
   return false;
 }
@@ -1067,6 +1068,7 @@ export function checkConfig(
     if (env && typeof env === "object" && !Array.isArray(env)) {
       const unsetRefs: string[] = [];
       const gemini = isGeminiSettings(file.path);
+      const qwen = isQwenSettings(file.path);
       const platform = options.platform ?? process.platform;
       for (const [key, value] of Object.entries(env)) {
         if (typeof value !== "string") continue;
@@ -1080,7 +1082,7 @@ export function checkConfig(
             file: file.path,
           });
         }
-        if (!gemini) continue;
+        if (!gemini && !qwen) continue;
         for (const ref of unsetGeminiEnvRefs(value, process.env, platform)) {
           const label = `${ref} in env.${key}`;
           if (!unsetRefs.includes(label)) unsetRefs.push(label);
@@ -1088,10 +1090,11 @@ export function checkConfig(
       }
       if (unsetRefs.length > 0) {
         const strict = Boolean(options.strictVariables);
+        const client = qwen ? "Qwen Code" : "Gemini CLI";
         local.push({
           severity: strict ? "fail" : "warn",
           code: "UNRESOLVED_VARIABLE",
-          message: `Unset Gemini env reference ${unsetRefs.join("; ")}. Gemini CLI substitutes an empty string.${
+          message: `Unset ${client} env reference ${unsetRefs.join("; ")}. ${client} substitutes an empty string.${
             strict ? " --strict-variables is set" : ""
           }`,
           hint: unresolvedVariableHint(unsetRefs),
@@ -1201,6 +1204,8 @@ function readsEnvFile(file: string, format: ConfigFile["format"]): boolean {
     ".github",
     ".vscode",
     ".gemini",
+    ".qwen",
+    ".trae",
     ".windsurf",
     ".devin",
     ".zed",
@@ -1292,6 +1297,15 @@ function isGeminiSettings(path: string): boolean {
   return (
     normalized === ".gemini/settings.json" ||
     normalized.endsWith("/.gemini/settings.json")
+  );
+}
+
+/** Qwen Code project `.qwen/settings.json` and user `~/.qwen/settings.json`. */
+function isQwenSettings(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/");
+  return (
+    normalized === ".qwen/settings.json" ||
+    normalized.endsWith("/.qwen/settings.json")
   );
 }
 

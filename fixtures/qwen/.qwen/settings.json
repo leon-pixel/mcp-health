@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "qwen-local": {
+      "command": "node",
+      "args": ["--version"]
+    },
+    "qwen-http": {
+      "httpUrl": "https://example.com/mcp"
+    }
+  }
+}

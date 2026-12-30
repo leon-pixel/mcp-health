@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { discoverConfigPaths, __testing } from "./discover.js";
 import { isClaudeSettingsFile, isOptionalMcpFile, parseConfigFile } from "./parse.js";
 import { exitCode, formatHuman, formatJson } from "./report.js";
@@ -3840,6 +3840,369 @@ describe("Devin project mcp_config.json", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Trae project mcp.json", () => {
+  const secret = "trae-secret-do-not-print";
+  const headerSecret = "trae-header-secret-do-not-print";
+
+  function writeJson(file: string, body: unknown) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(body));
+  }
+
+  it("reads a pinned server, warns on an unpinned package, skips a missing file and a file with no mcpServers, and finds a nested file with --recursive", async () => {
+    const root = mkdtempSync(join(tmpdir(), "mcp-health-trae-project-"));
+    const home = mkdtempSync(join(tmpdir(), "mcp-health-trae-home-"));
+    const file = join(root, ".trae", "mcp.json");
+    const nested = join(root, "services", "api", ".trae", "mcp.json");
+    const userCursor = join(home, ".cursor", "mcp.json");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      expect(__testing.PROJECT_CANDIDATES).toContain(".trae/mcp.json");
+      expect(isOptionalMcpFile(file)).toBe(true);
+      expect(
+        __testing.userLevelPaths({ home }).some((path) => path.replace(/\\/g, "/").includes("/.trae/")),
+      ).toBe(false);
+      expect(readFileSync(join(repo, "README.md"), "utf8")).toContain(".trae/mcp.json");
+      expect(discoverConfigPaths(root, { includeUserConfig: false })).toEqual([]);
+
+      const missing = await runCheck({ root, includeUserConfig: false, env: {} });
+      expect(codes(missing)).toEqual(["NO_CONFIG"]);
+      expect(codes(missing)).not.toContain("FILE_NOT_FOUND");
+      expect(exitCode(missing)).toBe(1);
+
+      writeFileSync(join(root, "ok.mjs"), "export {};\n");
+      const original = JSON.stringify({
+        mcpServers: {
+          pinned: {
+            command: "node",
+            args: ["${workspaceFolder}/ok.mjs"],
+            env: { TOKEN: secret },
+          },
+          remote: {
+            url: "https://example.com/mcp",
+            headers: { Authorization: headerSecret },
+          },
+          floating: { command: "npx", args: ["-y", "@scope/trae-server"] },
+        },
+      });
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, original);
+      writeJson(nested, {
+        mcpServers: { nested: { command: "node", args: ["--version"] } },
+      });
+      writeJson(userCursor, {
+        mcpServers: {
+          fromHome: { command: "node", args: ["--version"], env: { TOKEN: secret } },
+        },
+      });
+
+      const parsed = parseConfigFile(file);
+      expect(parsed.format).toBe("mcpServers");
+      expect(parsed.servers.find((server) => server.name === "pinned")?.transport).toEqual({
+        kind: "stdio",
+        command: "node",
+        args: ["${workspaceFolder}/ok.mjs"],
+      });
+      expect(parsed.servers.find((server) => server.name === "remote")?.transport).toEqual({
+        kind: "http",
+        url: "https://example.com/mcp",
+      });
+
+      const report = await runCheck({
+        root,
+        includeUserConfig: false,
+        home,
+        env: {},
+      });
+      expect(readFileSync(file, "utf8")).toBe(original);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(names(report).sort()).toEqual(["floating", "pinned", "remote"]);
+      expect(report.servers.every((server) => server.scope === "project")).toBe(true);
+      expect(report.servers.find((server) => server.name === "pinned")?.findings.map((finding) => finding.code)).toEqual([
+        "HEALTHY",
+      ]);
+      expect(report.servers.find((server) => server.name === "remote")?.transport).toBe("http");
+      expect(report.servers.find((server) => server.name === "floating")?.findings.map((finding) => finding.code)).toContain(
+        "UNPINNED_PACKAGE",
+      );
+      expect(exitCode(report)).toBe(1);
+      expect(codes(report)).not.toContain("NO_CONFIG");
+      expect(codes(report)).not.toContain("FILE_NOT_FOUND");
+      expect(codes(report)).not.toContain("NO_MCP_SECTION");
+      expect(codes(report)).not.toContain("ENV_FILE_MISSING");
+      expectSecretsHidden(report, [secret, headerSecret]);
+      expect(names(report)).not.toContain("fromHome");
+      expect(names(report)).not.toContain("nested");
+
+      const pinnedOnly = mkdtempSync(join(tmpdir(), "mcp-health-trae-pinned-"));
+      try {
+        writeFileSync(join(pinnedOnly, "ok.mjs"), "export {};\n");
+        writeJson(join(pinnedOnly, ".trae", "mcp.json"), {
+          mcpServers: {
+            pinned: { command: "node", args: ["${workspaceFolder}/ok.mjs"] },
+          },
+        });
+        const healthy = await runCheck({
+          root: pinnedOnly,
+          includeUserConfig: false,
+          env: {},
+        });
+        expect(exitCode(healthy)).toBe(0);
+        expect(codes(healthy)).toEqual(["HEALTHY"]);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        rmSync(pinnedOnly, { recursive: true, force: true });
+      }
+
+      const nestedReport = await runCheck({
+        root,
+        includeUserConfig: false,
+        recursive: true,
+        env: {},
+      });
+      expect(names(nestedReport)).toContain("nested");
+      expect(nestedReport.servers.find((server) => server.name === "nested")?.scope).toBe(
+        "project",
+      );
+
+      const included = await runCheck({
+        root,
+        includeUserConfig: true,
+        home,
+        platform: "linux",
+        env: {},
+      });
+      expect(names(included)).toContain("fromHome");
+      expect(included.servers.find((server) => server.name === "fromHome")?.scope).toBe("user");
+
+      const skippedUser = await runCheck({
+        root,
+        includeUserConfig: false,
+        home,
+        platform: "linux",
+        env: {},
+      });
+      expect(names(skippedUser)).not.toContain("fromHome");
+      expect(skippedUser.files).not.toContain(userCursor);
+
+      writeJson(file, { theme: "dark", token: secret });
+      const skipped = await runCheck({ root, includeUserConfig: false, env: {} });
+      expect(codes(skipped)).toEqual(["SKIPPED_NO_MCP"]);
+      expect(codes(skipped)).not.toContain("NO_MCP_SECTION");
+      expect(codes(skipped)).not.toContain("SCHEMA_ERROR");
+      expect(skipped.summary.fail).toBe(0);
+      expect(parseConfigFile(file).format).toBe("none");
+      expectSecretsHidden(skipped, [secret]);
+    } finally {
+      fetchSpy.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Qwen Code settings.json", () => {
+  const secret = "qwen-secret-do-not-print";
+  const secretName = "MCP_HEALTH_QWEN_SECRET_ZZ";
+
+  function writeSettings(file: string, body: unknown) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(body));
+  }
+
+  it("reads the project file, the user file, httpUrl, cwd, and $NAME, and skips --no-user and a settings file with no mcpServers", async () => {
+    const root = mkdtempSync(join(tmpdir(), "mcp-health-qwen-project-"));
+    const home = mkdtempSync(join(tmpdir(), "mcp-health-qwen-home-"));
+    const file = join(root, ".qwen", "settings.json");
+    const nested = join(root, "services", "api", ".qwen", "settings.json");
+    const userFile = join(home, ".qwen", "settings.json");
+    const emptyRoot = mkdtempSync(join(tmpdir(), "mcp-health-qwen-empty-"));
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const previous = process.env[secretName];
+    try {
+      expect(__testing.PROJECT_CANDIDATES).toContain(".qwen/settings.json");
+      expect(__testing.qwenUserPath({ home })).toBe(userFile);
+      expect(isOptionalMcpFile(file)).toBe(true);
+      expect(isOptionalMcpFile(userFile)).toBe(true);
+      const readme = readFileSync(join(repo, "README.md"), "utf8");
+      expect(readme).toContain(".qwen/settings.json");
+      expect(readme).toContain("~/.qwen/settings.json");
+      expect(discoverConfigPaths(root, { includeUserConfig: false })).toEqual([]);
+
+      const missing = await runCheck({
+        root,
+        includeUserConfig: true,
+        home,
+        env: {},
+      });
+      expect(codes(missing)).toEqual(["NO_CONFIG"]);
+      expect(codes(missing)).not.toContain("FILE_NOT_FOUND");
+
+      const original = JSON.stringify({
+        theme: "dark",
+        mcpServers: {
+          local: {
+            command: "node",
+            args: ["--version"],
+            env: { TOKEN: secret },
+          },
+          sse: { url: "https://example.com/sse" },
+          httpServer: { httpUrl: "https://example.com/mcp" },
+          both: {
+            httpUrl: "https://example.com/http",
+            url: "https://example.com/sse",
+            command: "definitely-missing-bin",
+          },
+        },
+      });
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, original);
+      writeSettings(nested, {
+        mcpServers: { nested: { command: "node", args: ["--version"] } },
+      });
+      writeSettings(userFile, {
+        mcpServers: {
+          fromHome: {
+            command: "node",
+            args: ["--version"],
+            env: { TOKEN: secret },
+          },
+        },
+      });
+
+      const parsed = parseConfigFile(file);
+      expect(parsed.format).toBe("mcpServers");
+      expect(parsed.servers.find((server) => server.name === "httpServer")?.transport).toEqual({
+        kind: "http",
+        url: "https://example.com/mcp",
+      });
+      expect(parsed.servers.find((server) => server.name === "both")?.transport).toEqual({
+        kind: "http",
+        url: "https://example.com/http",
+      });
+      expect(parsed.servers.find((server) => server.name === "sse")?.transport).toEqual({
+        kind: "http",
+        url: "https://example.com/sse",
+      });
+
+      const report = await runCheck({
+        root,
+        includeUserConfig: false,
+        home,
+        env: {},
+      });
+      expect(readFileSync(file, "utf8")).toBe(original);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(names(report).sort()).toEqual(["both", "httpServer", "local", "sse"]);
+      expect(report.servers.every((server) => server.scope === "project")).toBe(true);
+      expect(codes(report)).not.toContain("NO_TRANSPORT");
+      expect(codes(report)).not.toContain("COMMAND_NOT_FOUND");
+      expect(codes(report)).not.toContain("FILE_NOT_FOUND");
+      expect(codes(report)).not.toContain("NO_MCP_SECTION");
+      expect(report.summary.fail).toBe(0);
+      expectSecretsHidden(report, [secret]);
+      expect(report.files).not.toContain(userFile);
+      expect(names(report)).not.toContain("fromHome");
+      expect(names(report)).not.toContain("nested");
+
+      const nestedReport = await runCheck({
+        root,
+        includeUserConfig: false,
+        recursive: true,
+        env: {},
+      });
+      expect(names(nestedReport)).toContain("nested");
+      expect(nestedReport.servers.find((server) => server.name === "nested")?.scope).toBe(
+        "project",
+      );
+
+      const included = await runCheck({
+        root,
+        includeUserConfig: true,
+        home,
+        env: {},
+      });
+      expect(names(included)).toContain("fromHome");
+      expect(included.files).toContain(userFile);
+      expect(included.servers.find((server) => server.name === "fromHome")?.scope).toBe("user");
+      expectSecretsHidden(included, [secret]);
+
+      const skippedUser = await runCheck({
+        root,
+        includeUserConfig: false,
+        home,
+        env: {},
+      });
+      expect(names(skippedUser)).not.toContain("fromHome");
+      expect(skippedUser.files).not.toContain(userFile);
+      expect(codes(skippedUser)).not.toContain("FILE_NOT_FOUND");
+
+      writeSettings(file, {
+        mcpServers: {
+          github: {
+            command: "node",
+            args: ["--version"],
+            env: {
+              API_KEY: "$MY_QWEN_TOKEN_ZZ",
+              SET: `$${secretName}`,
+              BRACED: `\${${secretName}}`,
+            },
+          },
+        },
+      });
+      delete process.env[secretName];
+      const unset = await runCheck({ root, includeUserConfig: false, env: {} });
+      expect(unset.summary.fail).toBe(0);
+      expect(codes(unset)).toContain("UNRESOLVED_VARIABLE");
+      expect(codes(unset)).not.toContain("HEALTHY");
+      const message = unset.servers[0]?.findings
+        .filter((finding) => finding.code === "UNRESOLVED_VARIABLE")
+        .map((finding) => finding.message)
+        .join("\n");
+      expect(message).toContain("$MY_QWEN_TOKEN_ZZ in env.API_KEY");
+      expect(message).toContain(`$${secretName} in env.SET`);
+      expect(message).toContain(`\${${secretName}}`);
+
+      process.env[secretName] = secret;
+      const set = await runCheck({ root, includeUserConfig: false, env: {} });
+      const setMessage = set.servers[0]?.findings
+        .filter((finding) => finding.code === "UNRESOLVED_VARIABLE")
+        .map((finding) => finding.message)
+        .join("\n");
+      expect(setMessage).not.toContain(secretName);
+      expectSecretsHidden(set, [secret]);
+      expect(codes(set)).not.toContain("HEALTHY");
+
+      writeSettings(file, { theme: "dark", selectedAuthType: secret });
+      const skipped = await runCheck({ root, includeUserConfig: false, env: {} });
+      expect(codes(skipped)).toEqual(["SKIPPED_NO_MCP"]);
+      expect(codes(skipped)).not.toContain("NO_MCP_SECTION");
+      expect(codes(skipped)).not.toContain("SCHEMA_ERROR");
+      expect(skipped.summary.fail).toBe(0);
+      expect(parseConfigFile(file).format).toBe("none");
+      expectSecretsHidden(skipped, [secret]);
+
+      writeSettings(userFile, { theme: "dark" });
+      const userSkipped = await runCheck({
+        root: emptyRoot,
+        includeUserConfig: true,
+        home,
+        env: {},
+      });
+      expect(codes(userSkipped)).toContain("SKIPPED_NO_MCP");
+      expect(codes(userSkipped)).not.toContain("NO_MCP_SECTION");
+      expect(codes(userSkipped)).not.toContain("SCHEMA_ERROR");
+    } finally {
+      if (previous === undefined) delete process.env[secretName];
+      else process.env[secretName] = previous;
+      fetchSpy.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+      rmSync(emptyRoot, { recursive: true, force: true });
     }
   });
 });

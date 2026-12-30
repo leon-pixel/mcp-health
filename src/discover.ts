@@ -12,6 +12,8 @@ const PROJECT_CANDIDATES = [
   ".claude/settings.json",
   ".claude/settings.local.json",
   ".gemini/settings.json",
+  ".qwen/settings.json",
+  ".trae/mcp.json",
   ".agents/mcp_config.json",
   ".kiro/settings/mcp.json",
   ".amazonq/mcp.json",
@@ -179,6 +181,16 @@ function geminiUserPath(options: LocateOptions = {}): string {
   const { home, env } = locate(options);
   const geminiHome = env.GEMINI_CLI_HOME?.trim();
   return join(geminiHome || home, ".gemini", "settings.json");
+}
+
+/**
+ * Qwen Code user settings.
+ * The file is `~/.qwen/settings.json`. System settings under `/etc/qwen-code`
+ * are not scanned. Project `.qwen/settings.json` is a different file.
+ */
+function qwenUserPath(options: LocateOptions = {}): string {
+  const { home } = locate(options);
+  return join(home, ".qwen", "settings.json");
 }
 
 /**
@@ -517,6 +529,7 @@ function userLevelPaths(options: LocateOptions = {}): string[] {
     claudeCodeUserPath(options),
     ...claudeDesktopPaths(options),
     geminiUserPath(options),
+    qwenUserPath(options),
     antigravityUserPath(options),
     kiroUserPath(options),
     ...amazonQUserPaths(options),
@@ -665,6 +678,7 @@ export const __testing = {
   clineUserPath,
   clineExtensionUserPaths,
   geminiUserPath,
+  qwenUserPath,
   antigravityUserPath,
   kiroUserPath,
   amazonQUserPaths,
