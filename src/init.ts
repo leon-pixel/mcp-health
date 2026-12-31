@@ -8,7 +8,11 @@ export type StarterClient =
   | "claude"
   | "devin"
   | "zed"
-  | "codex";
+  | "codex"
+  | "gemini"
+  | "copilot"
+  | "windsurf"
+  | "qwen";
 
 /** Pinned package. An unpinned name would be UNPINNED_PACKAGE. */
 const PINNED_PACKAGE = "@modelcontextprotocol/server-filesystem@0.6.2";
@@ -22,7 +26,7 @@ export type StarterConfig = {
 };
 
 const CLIENT_NAMES =
-  "cursor, vscode, antigravity, claude, devin, zed, or codex";
+  "cursor, vscode, antigravity, claude, devin, zed, codex, gemini, copilot, windsurf, or qwen";
 
 export function parseStarterClient(value: string): StarterClient | undefined {
   const key = value.trim().toLowerCase();
@@ -33,6 +37,10 @@ export function parseStarterClient(value: string): StarterClient | undefined {
   if (key === "devin") return "devin";
   if (key === "zed") return "zed";
   if (key === "codex") return "codex";
+  if (key === "gemini" || key === "gemini-cli") return "gemini";
+  if (key === "copilot") return "copilot";
+  if (key === "windsurf") return "windsurf";
+  if (key === "qwen" || key === "qwen-code") return "qwen";
   return undefined;
 }
 
@@ -149,6 +157,54 @@ export function starterConfig(client: StarterClient): StarterConfig {
         context_servers: {
           filesystem: stdio,
           remote: { url: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
+  if (client === "gemini") {
+    return {
+      client,
+      path: ".gemini/settings.json",
+      body: json({
+        mcpServers: {
+          filesystem: stdio,
+          remote: { httpUrl: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
+  if (client === "copilot") {
+    return {
+      client,
+      path: ".github/mcp.json",
+      body: json({
+        mcpServers: {
+          filesystem: stdio,
+          remote: { url: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
+  if (client === "windsurf") {
+    return {
+      client,
+      path: ".windsurf/mcp_config.json",
+      body: json({
+        mcpServers: {
+          filesystem: stdio,
+          remote: { serverUrl: "https://example.com/mcp" },
+        },
+      }),
+    };
+  }
+  if (client === "qwen") {
+    return {
+      client,
+      path: ".qwen/settings.json",
+      body: json({
+        mcpServers: {
+          filesystem: stdio,
+          remote: { httpUrl: "https://example.com/mcp" },
         },
       }),
     };

@@ -78,6 +78,10 @@ mcp-health init claude
 mcp-health init devin
 mcp-health init zed
 mcp-health init codex
+mcp-health init gemini
+mcp-health init copilot
+mcp-health init windsurf
+mcp-health init qwen
 mcp-health init --write
 mcp-health init vscode --write
 ```
@@ -94,7 +98,7 @@ mcp-health init vscode --write
 
 A directory with no MCP config exits 1. The summary line says `exit 1 because of a config-level warning (NO_CONFIG)`. The finding names a project file to add, such as `.cursor/mcp.json` or `.vscode/mcp.json`, `mcp-health init` to print a starter config, and `--allow-missing`, which exits 0 when the repository is supposed to have no MCP config. With `--allow-missing` the summary does not claim exit 1, and server counts stay 0. The GitHub Action passes `--allow-missing` unless `fail-on-missing` is true.
 
-`mcp-health init` prints a starter config and the path it belongs in. The default client is Cursor (`.cursor/mcp.json`): one pinned `npx` package and one remote `url`. `mcp-health init vscode` prints `servers` for `.vscode/mcp.json`. `mcp-health init antigravity` prints `.agents/mcp_config.json` with `serverUrl`. `mcp-health init claude` prints `.mcp.json` with `mcpServers`, and the remote example includes `"type": "http"`. `mcp-health init devin` prints `.devin/mcp_config.json`. `mcp-health init zed` prints `.zed/settings.json` with `context_servers`. `mcp-health init codex` prints `.codex/config.toml` with `[mcp_servers.<name>]`. `--client` selects the same clients. Nothing is written unless `--write` is set. `--write` creates that file only when the path is missing, then prints the path. If the file already exists, `--write` leaves the bytes unchanged and exits 1. `--write` does not rewrite any other file. The example has no secret values. `init` does not scan and does not use the network. `init` is on `main`; published 1.5.0 does not include it.
+`mcp-health init` prints a starter config and the path it belongs in. The default client is Cursor (`.cursor/mcp.json`): one pinned `npx` package and one remote `url`. `mcp-health init vscode` prints `servers` for `.vscode/mcp.json`. `mcp-health init antigravity` prints `.agents/mcp_config.json` with `serverUrl`. `mcp-health init claude` prints `.mcp.json` with `mcpServers`, and the remote example includes `"type": "http"`. `mcp-health init devin` prints `.devin/mcp_config.json`. `mcp-health init zed` prints `.zed/settings.json` with `context_servers`. `mcp-health init codex` prints `.codex/config.toml` with `[mcp_servers.<name>]`. `mcp-health init gemini` prints `.gemini/settings.json` with `mcpServers`, and the remote example uses `httpUrl`. `mcp-health init copilot` prints `.github/mcp.json` with `mcpServers`. `mcp-health init windsurf` prints `.windsurf/mcp_config.json` with `serverUrl` on the remote example. `mcp-health init qwen` prints `.qwen/settings.json` with `mcpServers` and `httpUrl`. `--client` selects the same clients. `gemini-cli` and `qwen-code` are accepted aliases. Nothing is written unless `--write` is set. `--write` creates that file only when the path is missing, then prints the path. If the file already exists, `--write` leaves the bytes unchanged and exits 1. `--write` does not rewrite any other file. The example has no secret values. `init` does not scan and does not use the network. `init` is on `main`; published 1.5.0 does not include it.
 
 Text output labels each server row `project` or `user`. JSON keeps the file path and adds `scope` (`"project"` or `"user"`). Summary counts are unchanged.
 
