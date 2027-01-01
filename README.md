@@ -22,7 +22,7 @@ The npm package name is `@leon-pixel/mcp-health`. The unscoped name `mcp-health`
 
 Check a repository without reading configs in your home directory. `npx` is enough; a global install is optional. On `main`, a bare `mcp-health` scans the current directory, the same as `mcp-health check .`, including user-level configs. Published 1.5.0 still prints help for a bare invocation.
 
-`npx @leon-pixel/mcp-health` currently installs **1.5.0**. That published CLI only has `check`. `init`, `snapshot`, `diff`, and the other commands added after 1.5.0 live on `main` until the next release.
+`npx @leon-pixel/mcp-health` currently installs **1.5.0**. That published CLI only has `check`. `init`, `snapshot`, `diff`, `paths`, and the other commands added after 1.5.0 live on `main` until the next release.
 
 ```bash
 npx @leon-pixel/mcp-health check --no-user .
@@ -35,7 +35,7 @@ mcp-health check --no-user .
 
 Omit `--no-user` to also read user-level configs (Cursor, Claude, VS Code, and the rest of the list below). Those rows are labeled `user`. A warning there is in the home-directory file, not in the repository.
 
-To run `init`, `snapshot`, `diff`, and the other unreleased commands, use a checkout of `main`:
+To run `init`, `snapshot`, `diff`, `paths`, and the other unreleased commands, use a checkout of `main`:
 
 ```bash
 git clone https://github.com/leon-pixel/mcp-health.git
@@ -46,13 +46,14 @@ npm run build
 node dist/cli.js check --no-user fixtures/healthy
 node dist/cli.js init
 node dist/cli.js snapshot --no-user fixtures/healthy
+node dist/cli.js paths --no-user fixtures/healthy
 ```
 
 From that same checkout, `npm run check -- --no-user fixtures/healthy` still runs `check`.
 
 ## Usage
 
-Published 1.5.0 (`npx @leon-pixel/mcp-health`) accepts `check` and its flags. The examples below that call `init`, `snapshot`, or `diff` need the `main` checkout above, or a later release once one is published. On `main`, `mcp-health` with no command scans the current directory.
+Published 1.5.0 (`npx @leon-pixel/mcp-health`) accepts `check` and its flags. The examples below that call `init`, `snapshot`, `diff`, or `paths` need the `main` checkout above, or a later release once one is published. On `main`, `mcp-health` with no command scans the current directory.
 
 ```bash
 mcp-health
@@ -66,6 +67,9 @@ mcp-health check --no-user --github-annotations fixtures/issues
 mcp-health check --no-user --json fixtures/healthy
 mcp-health check --no-user --recursive .
 mcp-health check --no-user -f path/to/mcp.json .
+mcp-health paths --no-user .
+mcp-health paths --no-user --recursive .
+mcp-health paths --json .
 mcp-health snapshot --no-user .
 mcp-health snapshot --no-user --output mcp-health.lock.json .
 mcp-health diff --no-user .
@@ -93,6 +97,8 @@ mcp-health init vscode --write
 `snapshot` and `diff` use the same codes. `snapshot` exits 2 when a catalog cannot be listed, and 1 when a server is skipped. `diff` exits 2 on a missing or invalid lockfile, a failed catalog probe, a removed tool/resource/prompt/server, a breaking input-schema change, or suspicious description drift. It exits 1 on a non-breaking change such as a newly added tool or a new optional parameter. It exits 0 when the live catalogs match the lockfile.
 
 A directory with no MCP config exits 1. The summary line says `exit 1 because of a config-level warning (NO_CONFIG)`. The finding names a project file to add, such as `.cursor/mcp.json` or `.vscode/mcp.json`, `mcp-health init` to print a starter config, and `--allow-missing`, which exits 0 when the repository is supposed to have no MCP config. With `--allow-missing` the summary does not claim exit 1, and server counts stay 0. The GitHub Action passes `--allow-missing` unless `fail-on-missing` is true.
+
+`mcp-health paths` lists the project config paths a scan would consider from the scan root and marks each one `exists` or `missing`. A missing path is listed as missing, not `FILE_NOT_FOUND`. `--no-user` omits user-level paths. Without that flag, user-level paths are listed too and labeled `user`. `--recursive` adds the nested project paths `check --recursive` would find, with the same skip-directory and depth rules. `--json` prints the same list as structured data. The command does not start a probe, does not query a registry, and does not rewrite a file. `paths` is on `main`; published 1.5.0 does not include it.
 
 `mcp-health init` prints a starter config and the path it belongs in. The default client is Cursor (`.cursor/mcp.json`): one pinned `npx` package and one remote `url`. `mcp-health init vscode` prints `servers` for `.vscode/mcp.json`. `mcp-health init antigravity` prints `.agents/mcp_config.json` with `serverUrl`. `mcp-health init claude` prints `.mcp.json` with `mcpServers`, and the remote example includes `"type": "http"`. `mcp-health init devin` prints `.devin/mcp_config.json`. `mcp-health init zed` prints `.zed/settings.json` with `context_servers`. `mcp-health init codex` prints `.codex/config.toml` with `[mcp_servers.<name>]`. `--client` selects the same clients. Nothing is written unless `--write` is set. `--write` creates that file only when the path is missing, then prints the path. If the file already exists, `--write` leaves the bytes unchanged and exits 1. `--write` does not rewrite any other file. The example has no secret values. `init` does not scan and does not use the network. `init` is on `main`; published 1.5.0 does not include it.
 
@@ -259,7 +265,7 @@ repos:
 
 ## What it scans
 
-`check` reads the project paths below from the scan root. `--recursive` reads those same paths in subdirectories, skipping `node_modules`, `.git`, `dist`, `build`, `vendor`, `.venv`, `venv`, and `target`. User-level files are still read once.
+`check` reads the project paths below from the scan root. `--recursive` reads those same paths in subdirectories, skipping `node_modules`, `.git`, `dist`, `build`, `vendor`, `.venv`, `venv`, and `target`. User-level files are still read once. `mcp-health paths` prints those same candidates, including files that are not on disk.
 
 **Project** (a missing file is skipped):
 

@@ -1,5 +1,10 @@
 export { probeServer, probeStdioServer, probeHttpServer } from "./probe.js";
-export { discoverConfigPaths } from "./discover.js";
+export { discoverConfigPaths, listScanPaths } from "./discover.js";
+export {
+  runScanPaths,
+  formatScanPathsHuman,
+  formatScanPathsJson,
+} from "./scan-paths.js";
 export { parseConfigFile, isOptionalMcpFile, configHasServers } from "./parse.js";
 export {
   checkConfig,

@@ -672,6 +672,75 @@ export function discoverConfigPaths(
   return [...found.values()].sort();
 }
 
+/** One config path a scan would consider, including a candidate that is not on disk. */
+export type ScanPathEntry = {
+  path: string;
+  scope: ConfigScope;
+  exists: boolean;
+};
+
+/**
+ * Config paths `check` would consider from `root`.
+ * Project candidates at the scan root are listed even when the file is missing.
+ * `--recursive` adds nested project files the same walk would find, including
+ * the skip-directory and depth rules. User-level paths are listed unless
+ * `includeUserConfig` is false. This only reads directory entries and
+ * existence. It does not parse a config, probe a server, or rewrite a file.
+ */
+export function listScanPaths(
+  root: string,
+  options: { includeUserConfig?: boolean; recursive?: boolean } & LocateOptions = {},
+): ScanPathEntry[] {
+  const absRoot = resolve(root);
+  const entries: ScanPathEntry[] = [];
+  const indexByKey = new Map<string, number>();
+
+  const add = (full: string, scope: ConfigScope): void => {
+    const key = pathIdentity(full);
+    const existing = indexByKey.get(key);
+    if (existing !== undefined) {
+      // The same file can be a project candidate and a user-level path
+      // when the scan root is the home directory. Keep the user label.
+      if (scope === "user") entries[existing]!.scope = "user";
+      return;
+    }
+    indexByKey.set(key, entries.length);
+    entries.push({ path: full, scope, exists: existsSync(full) });
+  };
+
+  const collectRootCandidates = (dir: string): void => {
+    for (const rel of PROJECT_CANDIDATES) {
+      add(join(dir, rel), "project");
+    }
+    for (const full of continueBlockFiles(dir)) {
+      add(full, "project");
+    }
+  };
+
+  const collectExistingProjectConfigs = (dir: string): void => {
+    for (const rel of PROJECT_CANDIDATES) {
+      const full = join(dir, rel);
+      if (existsSync(full)) add(full, "project");
+    }
+    for (const full of continueBlockFiles(dir)) {
+      add(full, "project");
+    }
+  };
+
+  collectRootCandidates(absRoot);
+  if (options.recursive) {
+    walkProjectDirs(absRoot, (dir) => collectExistingProjectConfigs(dir));
+  }
+
+  if (options.includeUserConfig !== false) {
+    for (const full of userLevelPaths(options)) {
+      add(full, "user");
+    }
+  }
+
+  return entries;
+}
+
 export const __testing = {
   claudeDesktopPaths,
   claudeCodeUserPath,
