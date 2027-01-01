@@ -12,6 +12,11 @@ import { formatStarter, resolveStarterClient, starterConfig, writeStarter } from
 import { formatPrComment } from "./pr-comment.js";
 import { runCheck } from "./run.js";
 import { exitCode, formatHuman, formatJson } from "./report.js";
+import {
+  formatScanPathsHuman,
+  formatScanPathsJson,
+  runScanPaths,
+} from "./scan-paths.js";
 import { buildSarif, formatAnnotations } from "./sarif.js";
 import {
   formatSnapshotHuman,
@@ -143,6 +148,41 @@ program
 
       process.stdout.write(opts.json ? formatJson(report) : formatHuman(report));
       process.exitCode = exitCode(report);
+    },
+  );
+
+program
+  .command("paths")
+  .description(
+    "Print the MCP config paths a scan would consider. Missing files are listed as missing. Does not probe, query a registry, or rewrite a file",
+  )
+  .argument("[root]", "Project root to scan", ".")
+  .option("--json", "Print the same list as JSON", false)
+  .option(
+    "--no-user",
+    "Skip user-level configs (Cursor, VS Code, Claude Code, Claude Desktop, Continue, Junie, Cline, Roo Code, Gemini CLI, Qwen Code, Antigravity, Kiro, OpenCode, Amazon Q, Amp, Goose, Copilot, Windsurf, Devin, Zed, and Codex)",
+  )
+  .option(
+    "--recursive",
+    "Include nested project MCP configs in subdirectories. Skips node_modules, .git, dist, build, vendor, .venv, venv, and target, and does not follow a symlink outside the scan root",
+    false,
+  )
+  .action(
+    (
+      root: string,
+      opts: {
+        json?: boolean;
+        user?: boolean;
+        recursive?: boolean;
+      },
+    ) => {
+      const report = runScanPaths(root, {
+        includeUserConfig: opts.user !== false,
+        recursive: Boolean(opts.recursive),
+      });
+      process.stdout.write(
+        opts.json ? formatScanPathsJson(report) : formatScanPathsHuman(report),
+      );
     },
   );
 

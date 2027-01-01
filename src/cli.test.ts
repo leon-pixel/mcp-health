@@ -183,7 +183,7 @@ describe("bare mcp-health command", () => {
       expect(init.stdout).toContain(".cursor/mcp.json");
       expect(init.stdout).not.toContain("mcp-health — scanned");
 
-      for (const command of ["snapshot", "diff", "pr-comment", "init", "check"]) {
+      for (const command of ["snapshot", "diff", "pr-comment", "init", "check", "paths"]) {
         const help = runCli([command, "--help"], project, env);
         expect(help.status, command).toBe(0);
         expect(help.stdout, command).toContain(`Usage: mcp-health ${command}`);
