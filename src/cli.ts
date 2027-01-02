@@ -8,6 +8,11 @@ import {
   formatDiffJson,
   runDiff,
 } from "./diff.js";
+import {
+  parseScanClient,
+  scanClientNameList,
+  unknownScanClientMessage,
+} from "./clients.js";
 import { formatStarter, resolveStarterClient, starterConfig, writeStarter } from "./init.js";
 import { formatPrComment } from "./pr-comment.js";
 import { runCheck } from "./run.js";
@@ -49,6 +54,10 @@ program
   )
   .argument("[root]", "Project root to scan", ".")
   .option("-f, --file <path>", "Specific config file (repeatable)", collect, [])
+  .option(
+    "--client <name>",
+    `Scan only this client's project paths, and its user paths unless --no-user is set: ${scanClientNameList()}`,
+  )
   .option("--json", "Print JSON report", false)
   .option(
     "--no-user",
@@ -103,6 +112,7 @@ program
       root: string,
       opts: {
         file: string[];
+        client?: string;
         json?: boolean;
         user?: boolean;
         online?: boolean;
@@ -116,6 +126,15 @@ program
         recursive?: boolean;
       },
     ) => {
+      let client: ReturnType<typeof parseScanClient>;
+      if (opts.client !== undefined) {
+        client = parseScanClient(opts.client);
+        if (!client) {
+          process.stderr.write(`mcp-health: ${unknownScanClientMessage(opts.client)}\n`);
+          process.exitCode = 1;
+          return;
+        }
+      }
       const report = await runCheck({
         root,
         files: opts.file.length
@@ -129,6 +148,7 @@ program
         strictVariables: Boolean(opts.strictVariables),
         allowMissing: Boolean(opts.allowMissing),
         recursive: Boolean(opts.recursive),
+        client,
       });
 
       if (opts.sarif) {
