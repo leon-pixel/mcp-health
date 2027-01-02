@@ -37,6 +37,10 @@ describe("starter configs", () => {
     const devin = starterConfig("devin");
     const zed = starterConfig("zed");
     const codex = starterConfig("codex");
+    const gemini = starterConfig("gemini");
+    const copilot = starterConfig("copilot");
+    const windsurf = starterConfig("windsurf");
+    const qwen = starterConfig("qwen");
 
     expect(cursor.path).toBe(".cursor/mcp.json");
     expect(vscode.path).toBe(".vscode/mcp.json");
@@ -45,6 +49,10 @@ describe("starter configs", () => {
     expect(devin.path).toBe(".devin/mcp_config.json");
     expect(zed.path).toBe(".zed/settings.json");
     expect(codex.path).toBe(".codex/config.toml");
+    expect(gemini.path).toBe(".gemini/settings.json");
+    expect(copilot.path).toBe(".github/mcp.json");
+    expect(windsurf.path).toBe(".windsurf/mcp_config.json");
+    expect(qwen.path).toBe(".qwen/settings.json");
 
     const cursorJson = JSON.parse(cursor.body) as {
       mcpServers: Record<string, { command?: string; args?: string[]; url?: string }>;
@@ -103,7 +111,54 @@ describe("starter configs", () => {
     expect(codex.body).toContain("@modelcontextprotocol/server-filesystem@0.6.2");
     expect(codex.body).toContain('url = "https://example.com/mcp"');
 
-    for (const starter of [cursor, vscode, antigravity, claude, devin, zed, codex]) {
+    const geminiJson = JSON.parse(gemini.body) as {
+      mcpServers: Record<string, { httpUrl?: string; url?: string; args?: string[] }>;
+    };
+    expect(geminiJson.mcpServers.filesystem?.args).toContain(
+      "@modelcontextprotocol/server-filesystem@0.6.2",
+    );
+    expect(geminiJson.mcpServers.remote?.httpUrl).toBe("https://example.com/mcp");
+    expect(geminiJson.mcpServers.remote?.url).toBeUndefined();
+
+    const copilotJson = JSON.parse(copilot.body) as {
+      mcpServers: Record<string, { url?: string; args?: string[] }>;
+    };
+    expect(copilotJson.mcpServers.filesystem?.args).toContain(
+      "@modelcontextprotocol/server-filesystem@0.6.2",
+    );
+    expect(copilotJson.mcpServers.remote?.url).toBe("https://example.com/mcp");
+
+    const windsurfJson = JSON.parse(windsurf.body) as {
+      mcpServers: Record<string, { serverUrl?: string; url?: string; args?: string[] }>;
+    };
+    expect(windsurfJson.mcpServers.filesystem?.args).toContain(
+      "@modelcontextprotocol/server-filesystem@0.6.2",
+    );
+    expect(windsurfJson.mcpServers.remote?.serverUrl).toBe("https://example.com/mcp");
+    expect(windsurfJson.mcpServers.remote?.url).toBeUndefined();
+
+    const qwenJson = JSON.parse(qwen.body) as {
+      mcpServers: Record<string, { httpUrl?: string; url?: string; args?: string[] }>;
+    };
+    expect(qwenJson.mcpServers.filesystem?.args).toContain(
+      "@modelcontextprotocol/server-filesystem@0.6.2",
+    );
+    expect(qwenJson.mcpServers.remote?.httpUrl).toBe("https://example.com/mcp");
+    expect(qwenJson.mcpServers.remote?.url).toBeUndefined();
+
+    for (const starter of [
+      cursor,
+      vscode,
+      antigravity,
+      claude,
+      devin,
+      zed,
+      codex,
+      gemini,
+      copilot,
+      windsurf,
+      qwen,
+    ]) {
       expect(starter.body.endsWith("\n")).toBe(true);
       expect(starter.body).not.toContain("YOUR_");
       expect(starter.body).not.toContain("your-key-here");
@@ -125,6 +180,23 @@ describe("starter configs", () => {
     expect(resolveStarterClient("zed", undefined)).toEqual({ ok: true, client: "zed" });
     expect(resolveStarterClient("codex", "codex").ok).toBe(true);
     expect(resolveStarterClient("vscode", "vscode").ok).toBe(true);
+    expect(resolveStarterClient("gemini", undefined)).toEqual({ ok: true, client: "gemini" });
+    expect(resolveStarterClient("gemini-cli", undefined)).toEqual({
+      ok: true,
+      client: "gemini",
+    });
+    expect(resolveStarterClient(undefined, "Copilot")).toEqual({
+      ok: true,
+      client: "copilot",
+    });
+    expect(resolveStarterClient("windsurf", undefined)).toEqual({
+      ok: true,
+      client: "windsurf",
+    });
+    expect(resolveStarterClient("qwen-code", undefined)).toEqual({
+      ok: true,
+      client: "qwen",
+    });
     expect(resolveStarterClient("nope", undefined).ok).toBe(false);
     expect(resolveStarterClient("vscode", "antigravity").ok).toBe(false);
   });
@@ -280,6 +352,26 @@ describe("mcp-health init", () => {
       path: ".codex/config.toml",
       markers: ["[mcp_servers.filesystem]", "[mcp_servers.remote]"],
     },
+    {
+      name: "gemini" as const,
+      path: ".gemini/settings.json",
+      markers: ['"mcpServers"', '"httpUrl"'],
+    },
+    {
+      name: "copilot" as const,
+      path: ".github/mcp.json",
+      markers: ['"mcpServers"'],
+    },
+    {
+      name: "windsurf" as const,
+      path: ".windsurf/mcp_config.json",
+      markers: ['"mcpServers"', '"serverUrl"'],
+    },
+    {
+      name: "qwen" as const,
+      path: ".qwen/settings.json",
+      markers: ['"mcpServers"', '"httpUrl"'],
+    },
   ])("prints, writes, and scans the $name starter", async (client) => {
     const dir = mkdtempSync(join(tmpdir(), `mcp-health-init-${client.name}-`));
     const keep = join(dir, "notes.txt");
@@ -371,6 +463,10 @@ describe("mcp-health init", () => {
     expect(text).toContain("devin");
     expect(text).toContain("zed");
     expect(text).toContain("codex");
+    expect(text).toContain("gemini");
+    expect(text).toContain("copilot");
+    expect(text).toContain("windsurf");
+    expect(text).toContain("qwen");
     expect(text).toContain(".cursor/mcp.json");
     expect(text).toContain(".vscode/mcp.json");
     expect(text).toContain(".agents/mcp_config.json");
@@ -378,6 +474,10 @@ describe("mcp-health init", () => {
     expect(text).toContain(".devin/mcp_config.json");
     expect(text).toContain(".zed/settings.json");
     expect(text).toContain(".codex/config.toml");
+    expect(text).toContain(".gemini/settings.json");
+    expect(text).toContain(".github/mcp.json");
+    expect(text).toContain(".windsurf/mcp_config.json");
+    expect(text).toContain(".qwen/settings.json");
     expect(text).toContain("--client");
 
     const root = runCli(["--help"], repo);
@@ -393,6 +493,10 @@ describe("mcp-health init", () => {
     expect(readme).toContain("mcp-health init devin");
     expect(readme).toContain("mcp-health init zed");
     expect(readme).toContain("mcp-health init codex");
+    expect(readme).toContain("mcp-health init gemini");
+    expect(readme).toContain("mcp-health init copilot");
+    expect(readme).toContain("mcp-health init windsurf");
+    expect(readme).toContain("mcp-health init qwen");
     expect(readme).toContain("mcp-health init --write");
     expect(readme).toContain("mcp-health init vscode --write");
     expect(readme).toContain("exit 1 because of a config-level warning (NO_CONFIG)");

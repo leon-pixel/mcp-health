@@ -288,11 +288,11 @@ program
   )
   .argument(
     "[client]",
-    "Client to print: cursor (default, .cursor/mcp.json), vscode (.vscode/mcp.json, servers), antigravity (.agents/mcp_config.json, serverUrl), claude (.mcp.json, type http), devin (.devin/mcp_config.json), zed (.zed/settings.json, context_servers), or codex (.codex/config.toml, mcp_servers)",
+    "Client to print: cursor (default, .cursor/mcp.json), vscode (.vscode/mcp.json, servers), antigravity (.agents/mcp_config.json, serverUrl), claude (.mcp.json, type http), devin (.devin/mcp_config.json), zed (.zed/settings.json, context_servers), codex (.codex/config.toml, mcp_servers), gemini (.gemini/settings.json, httpUrl), copilot (.github/mcp.json), windsurf (.windsurf/mcp_config.json, serverUrl), or qwen (.qwen/settings.json, httpUrl)",
   )
   .option(
     "--client <name>",
-    "Same as the client argument: cursor, vscode, antigravity, claude, devin, zed, or codex",
+    "Same as the client argument: cursor, vscode, antigravity, claude, devin, zed, codex, gemini, copilot, windsurf, or qwen",
   )
   .option(
     "--write",
