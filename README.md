@@ -65,6 +65,7 @@ mcp-health check --no-user --sarif mcp-health.sarif fixtures/issues
 mcp-health check --no-user --github-annotations fixtures/issues
 mcp-health check --no-user --json fixtures/healthy
 mcp-health check --no-user --recursive .
+mcp-health check --no-user --client cursor .
 mcp-health check --no-user -f path/to/mcp.json .
 mcp-health snapshot --no-user .
 mcp-health snapshot --no-user --output mcp-health.lock.json .
@@ -99,6 +100,8 @@ mcp-health init vscode --write
 A directory with no MCP config exits 1. The summary line says `exit 1 because of a config-level warning (NO_CONFIG)`. The finding names a project file to add, such as `.cursor/mcp.json` or `.vscode/mcp.json`, `mcp-health init` to print a starter config, and `--allow-missing`, which exits 0 when the repository is supposed to have no MCP config. With `--allow-missing` the summary does not claim exit 1, and server counts stay 0. The GitHub Action passes `--allow-missing` unless `fail-on-missing` is true.
 
 `mcp-health init` prints a starter config and the path it belongs in. The default client is Cursor (`.cursor/mcp.json`): one pinned `npx` package and one remote `url`. `mcp-health init vscode` prints `servers` for `.vscode/mcp.json`. `mcp-health init antigravity` prints `.agents/mcp_config.json` with `serverUrl`. `mcp-health init claude` prints `.mcp.json` with `mcpServers`, and the remote example includes `"type": "http"`. `mcp-health init devin` prints `.devin/mcp_config.json`. `mcp-health init zed` prints `.zed/settings.json` with `context_servers`. `mcp-health init codex` prints `.codex/config.toml` with `[mcp_servers.<name>]`. `mcp-health init gemini` prints `.gemini/settings.json` with `mcpServers`, and the remote example uses `httpUrl`. `mcp-health init copilot` prints `.github/mcp.json` with `mcpServers`. `mcp-health init windsurf` prints `.windsurf/mcp_config.json` with `serverUrl` on the remote example. `mcp-health init qwen` prints `.qwen/settings.json` with `mcpServers` and `httpUrl`. `--client` selects the same clients. `gemini-cli` and `qwen-code` are accepted aliases. Nothing is written unless `--write` is set. `--write` creates that file only when the path is missing, then prints the path. If the file already exists, `--write` leaves the bytes unchanged and exits 1. `--write` does not rewrite any other file. The example has no secret values. `init` does not scan and does not use the network. `init` is on `main`; published 1.5.0 does not include it.
+
+`mcp-health check --client <name>` scans only the project paths that client loads. User-level paths for that client are included unless `--no-user` is set. `--client` accepts the same names `init` accepts (`cursor`, `vscode`, `antigravity`, `claude`, `devin`, `zed`, `codex`, `gemini`, `copilot`, `windsurf`, `qwen`, plus `vs-code`, `claude-code`, `gemini-cli`, and `qwen-code`) and the other clients discovery already scans. An unknown name exits 1 and lists the accepted clients. Other clients' files are not reported. Without `--client`, the scan is unchanged. `--recursive` still walks the selected client's project path.
 
 Text output labels each server row `project` or `user`. JSON keeps the file path and adds `scope` (`"project"` or `"user"`). Summary counts are unchanged.
 
@@ -263,7 +266,7 @@ repos:
 
 ## What it scans
 
-`check` reads the project paths below from the scan root. `--recursive` reads those same paths in subdirectories, skipping `node_modules`, `.git`, `dist`, `build`, `vendor`, `.venv`, `venv`, and `target`. User-level files are still read once.
+`check` reads the project paths below from the scan root. `--recursive` reads those same paths in subdirectories, skipping `node_modules`, `.git`, `dist`, `build`, `vendor`, `.venv`, `venv`, and `target`. User-level files are still read once. `--client <name>` limits both the project walk and the user-level files to that client.
 
 **Project** (a missing file is skipped):
 

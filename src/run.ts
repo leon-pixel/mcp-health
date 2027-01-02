@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import type { ScanClient } from "./clients.js";
 import {
   configFileScope,
   discoverConfigPaths,
@@ -63,6 +64,8 @@ export type RunOptions = {
   allowMissing?: boolean;
   /** Also scan project MCP configs in subdirectories of the root. */
   recursive?: boolean;
+  /** Limit discovery to the project and user paths this client loads. */
+  client?: ScanClient;
 } & LocateOptions;
 
 function emptyReport(
@@ -110,6 +113,7 @@ export async function runCheck(options: RunOptions): Promise<HealthReport> {
       : discoverConfigPaths(root, {
           includeUserConfig: options.includeUserConfig,
           recursive: options.recursive,
+          client: options.client,
           platform: options.platform,
           home: options.home,
           env: options.env,
