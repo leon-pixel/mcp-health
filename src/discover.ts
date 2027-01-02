@@ -1,6 +1,11 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import {
+  clientCollectsContinueBlocks,
+  projectCandidatesFor,
+  type ScanClient,
+} from "./clients.js";
 import type { ConfigScope } from "./types.js";
 
 const PROJECT_CANDIDATES = [
@@ -49,6 +54,32 @@ const SKIP_DIR_NAMES = [
   ".venv",
   "venv",
   "target",
+] as const;
+
+/**
+ * Client config directories. A `--client` recursive walk does not enter these,
+ * so `mcp.json` inside `.vscode` is not treated as Cursor's project `mcp.json`.
+ * The same relative candidates are still read from each package directory.
+ */
+const CLIENT_CONFIG_DIR_NAMES = [
+  ".cursor",
+  ".vscode",
+  ".github",
+  ".claude",
+  ".gemini",
+  ".qwen",
+  ".trae",
+  ".agents",
+  ".kiro",
+  ".amazonq",
+  ".amp",
+  ".junie",
+  ".continue",
+  ".roo",
+  ".windsurf",
+  ".devin",
+  ".zed",
+  ".codex",
 ] as const;
 
 /**
@@ -547,16 +578,67 @@ function userLevelPaths(options: LocateOptions = {}): string[] {
   ];
 }
 
+/** Devin Desktop user file. Windsurf's unfiltered scan also reads this path. */
+function devinUserPath(options: LocateOptions = {}): string {
+  const { platform: p, home, env } = locate(options);
+  if (p === "win32") {
+    return join(windowsRoaming(env, home), "devin", "mcp_config.json");
+  }
+  return join(xdgConfigDir(env, home), "devin", "mcp_config.json");
+}
+
+/** User-level files one client loads. Trae has no user path. */
+function userLevelPathsForClient(
+  client: ScanClient,
+  options: LocateOptions = {},
+): string[] {
+  const { home } = locate(options);
+  if (client === "cursor") return [join(home, ".cursor", "mcp.json")];
+  if (client === "vscode") return vscodeUserMcpPaths(options);
+  if (client === "copilot") return [copilotUserPath(options)];
+  if (client === "claude") {
+    return [join(home, ".claude", "settings.json"), claudeCodeUserPath(options)];
+  }
+  if (client === "claude-desktop") return claudeDesktopPaths(options);
+  if (client === "gemini") return [geminiUserPath(options)];
+  if (client === "qwen") return [qwenUserPath(options)];
+  if (client === "trae") return [];
+  if (client === "antigravity") return [antigravityUserPath(options)];
+  if (client === "kiro") return [kiroUserPath(options)];
+  if (client === "opencode") return opencodeUserPaths(options);
+  if (client === "amazonq") return amazonQUserPaths(options);
+  if (client === "amp") return ampUserPaths(options);
+  if (client === "continue") return [join(home, ".continue", "config.yaml")];
+  if (client === "junie") return [join(home, ".junie", "mcp", "mcp.json")];
+  if (client === "cline") {
+    return [clineUserPath(options), ...clineExtensionUserPaths(options)];
+  }
+  if (client === "roo") return rooUserPaths(options);
+  if (client === "windsurf") {
+    return [
+      join(home, ".codeium", "windsurf", "mcp_config.json"),
+      join(home, ".codeium", "windsurf-next", "mcp_config.json"),
+    ];
+  }
+  if (client === "devin") return [devinUserPath(options)];
+  if (client === "zed") return zedUserPaths(options);
+  if (client === "codex") return [codexUserPath(options)];
+  if (client === "goose") return [gooseUserPath(options)];
+  const exhaustive: never = client;
+  return exhaustive;
+}
+
 function pathIdentity(file: string): string {
   const normalized = resolve(file);
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
-function skippedDirName(name: string): boolean {
-  if ((SKIP_DIR_NAMES as readonly string[]).includes(name)) return true;
+function skippedDirName(name: string, extra: readonly string[] = []): boolean {
+  const names = extra.length > 0 ? [...SKIP_DIR_NAMES, ...extra] : SKIP_DIR_NAMES;
+  if ((names as readonly string[]).includes(name)) return true;
   if (process.platform !== "win32") return false;
   const lower = name.toLowerCase();
-  return SKIP_DIR_NAMES.some((skip) => skip.toLowerCase() === lower);
+  return names.some((skip) => skip.toLowerCase() === lower);
 }
 
 /** True when `candidate` is `root` or a path inside it. Both are real paths. */
@@ -576,12 +658,19 @@ function rememberConfig(found: Map<string, string>, full: string): void {
   if (!found.has(key)) found.set(key, full);
 }
 
-function collectProjectConfigs(dir: string, found: Map<string, string>): void {
-  for (const rel of PROJECT_CANDIDATES) {
+function collectProjectConfigs(
+  dir: string,
+  found: Map<string, string>,
+  client?: ScanClient,
+): void {
+  const candidates = client ? projectCandidatesFor(client) : PROJECT_CANDIDATES;
+  for (const rel of candidates) {
     rememberConfig(found, join(dir, rel));
   }
-  for (const full of continueBlockFiles(dir)) {
-    rememberConfig(found, full);
+  if (!client || clientCollectsContinueBlocks(client)) {
+    for (const full of continueBlockFiles(dir)) {
+      rememberConfig(found, full);
+    }
   }
 }
 
@@ -591,7 +680,11 @@ function collectProjectConfigs(dir: string, found: Map<string, string>): void {
  * A symlink whose real path is outside the scan root is not entered.
  * A symlink that points at a directory already visited is not entered again.
  */
-function walkProjectDirs(scanRoot: string, visit: (dir: string) => void): void {
+function walkProjectDirs(
+  scanRoot: string,
+  visit: (dir: string) => void,
+  extraSkip: readonly string[] = [],
+): void {
   let rootReal: string;
   try {
     rootReal = realpathSync(scanRoot);
@@ -609,7 +702,7 @@ function walkProjectDirs(scanRoot: string, visit: (dir: string) => void): void {
       return;
     }
     for (const entry of entries) {
-      if (skippedDirName(entry.name)) continue;
+      if (skippedDirName(entry.name, extraSkip)) continue;
       const full = join(dir, entry.name);
       if (entry.isSymbolicLink()) {
         let resolved: string;
@@ -652,19 +745,30 @@ function walkProjectDirs(scanRoot: string, visit: (dir: string) => void): void {
 
 export function discoverConfigPaths(
   root: string,
-  options: { includeUserConfig?: boolean; recursive?: boolean } & LocateOptions = {},
+  options: {
+    includeUserConfig?: boolean;
+    recursive?: boolean;
+    client?: ScanClient;
+  } & LocateOptions = {},
 ): string[] {
   const absRoot = resolve(root);
   const found = new Map<string, string>();
 
-  collectProjectConfigs(absRoot, found);
+  collectProjectConfigs(absRoot, found, options.client);
   if (options.recursive) {
-    walkProjectDirs(absRoot, (dir) => collectProjectConfigs(dir, found));
+    walkProjectDirs(
+      absRoot,
+      (dir) => collectProjectConfigs(dir, found, options.client),
+      options.client ? CLIENT_CONFIG_DIR_NAMES : [],
+    );
   }
 
   // User configs are read once for the whole scan, not once per subdirectory.
   if (options.includeUserConfig !== false) {
-    for (const full of userLevelPaths(options)) {
+    const userPaths = options.client
+      ? userLevelPathsForClient(options.client, options)
+      : userLevelPaths(options);
+    for (const full of userPaths) {
       rememberConfig(found, full);
     }
   }
@@ -691,7 +795,9 @@ export const __testing = {
   copilotUserPath,
   codexUserPath,
   userLevelPaths,
+  userLevelPathsForClient,
   PROJECT_CANDIDATES,
   SKIP_DIR_NAMES,
+  CLIENT_CONFIG_DIR_NAMES,
   MAX_RECURSIVE_DEPTH,
 };
